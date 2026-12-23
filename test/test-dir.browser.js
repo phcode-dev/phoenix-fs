@@ -551,15 +551,17 @@ describe(`Should phoenix be able to read root dir`, async function () {
     }
 
     async function _testTauriDir(expectedStatDeviceName) {
-        let readSuccess, contentsRead;
+        let readSuccess, contentsRead, readErr;
         fs.readdir(`/tauri`, {withFileTypes: !!expectedStatDeviceName}, (err, contents)=>{
             if(!err){
                 readSuccess = true;
             }
+            readErr = err;
             contentsRead = contents;
         });
-        await waitForTrue(()=>{return readSuccess;},1000);
-        expect(readSuccess).to.be.true;
+        // listing windows drives over node ws spawns powershell, which can take more than a second in slow machines/CI
+        await waitForTrue(()=>{return readSuccess;},10000);
+        expect(readSuccess, `readdir of /tauri failed or timed out. error: ${readErr && (readErr.message || readErr)}`).to.be.true;
         expect(contentsRead.length>=1).to.be.true;
         if(expectedStatDeviceName) {
             expect(contentsRead[0].dev.split("_")[0]).to.eql(expectedStatDeviceName);
@@ -573,21 +575,25 @@ describe(`Should phoenix be able to read root dir`, async function () {
         });
 
         it(`Should read root /tauri dir`, async function () {
+            this.timeout(15000);
             fs.forceUseNodeWSEndpoint(false);
             await _testTauriDir();
         });
 
         it(`Should read root /tauri dir with file types`, async function () {
+            this.timeout(15000);
             fs.forceUseNodeWSEndpoint(false);
             await _testTauriDir(window.__ELECTRON__ ? 'electron' : 'tauri');
         });
 
         it(`Should read root /tauri dir using tauriWS`, async function () {
+            this.timeout(15000);
             fs.forceUseNodeWSEndpoint(true);
             await _testTauriDir();
         });
 
         it(`Should read root /tauri dir with file types using tauriWS`, async function () {
+            this.timeout(15000);
             fs.forceUseNodeWSEndpoint(true);
             await _testTauriDir('tauriWS');
         });
