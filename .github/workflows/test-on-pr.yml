@@ -1,6 +1,11 @@
 name: 'Test on pull request'
 on: [pull_request]
 
+# cancel superseded runs of the same pull request
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test-electron:
     strategy:
@@ -30,8 +35,16 @@ jobs:
           # Ubuntu 24.04+ restricts unprivileged user namespaces with apparmor, which the electron sandbox needs.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
       - name: install frontend dependencies
+        shell: bash
+        # Root install scripts are skipped as tests run against the checked in release artifacts and don't need the
+        # build tool chain. The native modules of the bundler(parcel) have no prebuilt binaries in some platforms
+        # like windows arm64 and fail to install there. src-node and src-electron are installed with scripts as
+        # electron downloads its binary in its install script.
         run: |
-          npm install
+          set -e
+          npm install --ignore-scripts
+          (cd src-node && npm install)
+          (cd src-electron && npm install)
           echo "npm run build not executed as we will be running tests against the checked in release artifacts only!"
           npm run _copy-dist-to-test
       # scripts/test-electron.js starts the test http server, runs electron and exits with the test exit code
