@@ -72,7 +72,7 @@ as a reference, and drop notes that have gone stale.
       CLA check removed.
 - [x] 2026-12-23: Windows drive listing uses `fsutil fsinfo drives` first (reads assigned letters, does not touch
       the drives) with a 5s cache of its response. If fsutil has not answered in 2s, drive letters are probed and
-      the letters that respond within 1s are returned (or the first one to respond after that, capped at 20s).
+      the letters that respond within 2s are returned (or the first one to respond after that, capped at 20s).
       fsutil is left running for up to 20s and its response is cached for the next calls. Done in both
       `src-electron/main-fs-ipc.js` and `src-node/phoenix-fs.js`. Replaced the PowerShell query that took 2.8s to
       5.6s on the first call in CI; fsutil took about 40ms on the Windows VM.
