@@ -58,7 +58,7 @@ const FSUTIL_SOFT_TIMEOUT_MS = 2000;
 const FSUTIL_HARD_TIMEOUT_MS = 20000;
 // when probing, we answer with the drive letters that responded within this time. If none has responded by then,
 // we wait for the first one that does, but never longer than the hard timeout.
-const DRIVE_PROBE_TIMEOUT_MS = 1000;
+const DRIVE_PROBE_TIMEOUT_MS = 2000;
 const DRIVE_PROBE_HARD_TIMEOUT_MS = 20000;
 let _windowsDrivesCache = null; // {drives: ['C', 'D'], time: <ms>} from the last successful fsutil call
 let _fsutilInFlight = null; // promise of the fsutil call that is running now, if any
