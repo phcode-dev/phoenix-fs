@@ -7,6 +7,7 @@
  */
 
 const { ipcMain, dialog, BrowserWindow } = require('electron');
+const { execFile } = require('child_process');
 const path = require('path');
 const fsp = require('fs/promises');
 const os = require('os');
@@ -46,6 +47,135 @@ function getAppDataDir() {
     return appDataDir + path.sep;
 }
 
+// ---- Windows drive letters ----
+// fsutil reads the drive letters assigned in windows without touching the drives, so it cannot stall on a
+// disconnected network drive or a sleeping disk. Probing the drive letters is only the fallback.
+const WINDOWS_DRIVES_CACHE_MS = 5000;
+// fsutil can be slow to start the first time in a slow or busy machine (Eg. at boot). So if it has not answered
+// in the soft timeout, we start probing the drive letters and answer with whichever comes first. fsutil is not
+// waited upon, but it is left running till the hard timeout and its response is cached for the next calls.
+const FSUTIL_SOFT_TIMEOUT_MS = 2000;
+const FSUTIL_HARD_TIMEOUT_MS = 20000;
+// when probing, we answer with the drive letters that responded within this time. If none has responded by then,
+// we wait for the first one that does, but never longer than the hard timeout.
+const DRIVE_PROBE_TIMEOUT_MS = 1000;
+const DRIVE_PROBE_HARD_TIMEOUT_MS = 20000;
+let _windowsDrivesCache = null; // {drives: ['C', 'D'], time: <ms>} from the last successful fsutil call
+let _fsutilInFlight = null; // promise of the fsutil call that is running now, if any
+
+function _getWindowsDrivesWithFsutil() {
+    return new Promise((resolve, reject) => {
+        const fsutilPath = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'fsutil.exe');
+        execFile(fsutilPath, ['fsinfo', 'drives'], {timeout: FSUTIL_HARD_TIMEOUT_MS, windowsHide: true}, (err, stdout) => {
+            if (err) {
+                reject(err);
+                return;
+            }
+            // output is like `Drives: C:\ D:\ E:\`. The label is localized and some windows versions separate
+            // the drives with null chars instead of spaces, so we just pick every `<letter>:\`
+            const drives = [];
+            for (const match of `${stdout}`.matchAll(/([A-Za-z]):\\/g)) {
+                const letter = match[1].toUpperCase();
+                if (!drives.includes(letter)) {
+                    drives.push(letter);
+                }
+            }
+            if (!drives.length) {
+                reject(new Error(`Could not read drive letters from fsutil output: ${stdout}`));
+                return;
+            }
+            resolve(drives.sort());
+        });
+    });
+}
+
+function _getWindowsDrivesByProbing() {
+    return new Promise(resolve => {
+        const found = [];
+        let pending = 26, timedOut = false, done = false;
+        function finish() {
+            if (!done) {
+                done = true;
+                clearTimeout(timer);
+                clearTimeout(hardTimer);
+                resolve(found.slice().sort());
+            }
+        }
+        const hardTimer = setTimeout(finish, DRIVE_PROBE_HARD_TIMEOUT_MS);
+        // All letters are checked in parallel. A slow letter (Eg. a disconnected network drive) is left out.
+        const timer = setTimeout(() => {
+            timedOut = true;
+            if (found.length) {
+                finish();
+            }
+        }, DRIVE_PROBE_TIMEOUT_MS);
+        for (let i = 65; i <= 90; i++) { // A-Z
+            const letter = String.fromCharCode(i);
+            fsp.access(`${letter}:\\`).then(() => {
+                if (!done) {
+                    found.push(letter);
+                }
+            }, () => {
+                // the drive doesn't exist or is not accessible
+            }).then(() => {
+                pending--;
+                if (!pending || (timedOut && found.length)) {
+                    finish();
+                }
+            });
+        }
+    });
+}
+
+// Runs fsutil and caches its response. Only one fsutil runs at a time, callers share the one in flight.
+function _getWindowsDrivesWithFsutilCached() {
+    if (!_fsutilInFlight) {
+        _fsutilInFlight = _getWindowsDrivesWithFsutil().then(drives => {
+            _windowsDrivesCache = {drives, time: Date.now()};
+            return drives;
+        }).finally(() => {
+            _fsutilInFlight = null;
+        });
+        // it may fail after we stopped waiting for it at the soft timeout
+        _fsutilInFlight.catch(() => {});
+    }
+    return _fsutilInFlight;
+}
+
+/**
+ * Gets the windows drive letters as an array of upper case letters. Eg. ['C', 'D'].
+ * The fsutil response is cached for up to 5 seconds.
+ */
+async function _getWindowsDriveLetters() {
+    if (_windowsDrivesCache && (Date.now() - _windowsDrivesCache.time) < WINDOWS_DRIVES_CACHE_MS) {
+        return [..._windowsDrivesCache.drives];
+    }
+    const fsutilPromise = _getWindowsDrivesWithFsutilCached();
+    let softTimer, fsutilFailed = false;
+    const softTimeout = new Promise(resolve => {
+        softTimer = setTimeout(() => resolve(null), FSUTIL_SOFT_TIMEOUT_MS);
+    });
+    try {
+        const drives = await Promise.race([fsutilPromise, softTimeout]);
+        if (drives) {
+            return [...drives];
+        }
+        console.error('fsutil is taking long to get windows drives, probing drive letters for now.');
+    } catch (err) {
+        fsutilFailed = true;
+        console.error('Failed to get windows drives with fsutil, falling back to probing drive letters:', err);
+    } finally {
+        clearTimeout(softTimer);
+    }
+    const probePromise = _getWindowsDrivesByProbing();
+    if (fsutilFailed) {
+        return probePromise;
+    }
+    // fsutil is still running. Use its response if it lands before the probe is done.
+    const drives = await Promise.race([probePromise, fsutilPromise.catch(() => probePromise)]);
+    return [...drives];
+}
+
 function registerFsIpcHandlers() {
     // Directory APIs
     ipcMain.handle('get-documents-dir', (event) => {
@@ -77,16 +207,7 @@ function registerFsIpcHandlers() {
         if (process.platform !== 'win32') {
             return null;
         }
-        // On Windows, check which drive letters exist by testing A-Z. All letters are checked in parallel so
-        // that a slow letter (Eg. a disconnected network drive) does not hold up the others.
-        const letters = [];
-        for (let i = 65; i <= 90; i++) { // A-Z
-            letters.push(String.fromCharCode(i));
-        }
-        const results = await Promise.all(letters.map(letter =>
-            fsp.access(`${letter}:\\`).then(() => letter, () => null) // null if the drive doesn't exist
-        ));
-        const drives = results.filter(letter => letter !== null);
+        const drives = await _getWindowsDriveLetters();
         return drives.length > 0 ? drives : null;
     });
 

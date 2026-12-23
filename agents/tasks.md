@@ -23,15 +23,6 @@ as a reference, and drop notes that have gone stale.
   - Likely approach: use recursive `fs.watch` on Windows in `src-node/phoenix-fs.js` and translate its events to
     the current add/change/unlink/addDir/unlinkDir events. Needs the watcher tests re-checked on all platforms.
 
-### Windows: slow drive listing over node websocket
-- [ ] `getWindowsDrives` in `src-node/phoenix-fs.js` launches PowerShell (`Get-CimInstance Win32_LogicalDisk`).
-      In CI the first call took 2.8s to 5.6s; later calls about 0.4s.
-  - The Electron IPC handler (`get-windows-drives` in `src-electron/main-fs-ipc.js`) probes `A:\` to `Z:\` with
-    `fs.access` and takes about 11ms.
-  - Probing may miss drives that exist but are not accessible (empty DVD drive, disconnected network drive).
-    This is untested.
-  - The root dir tests in `test/test-dir.browser.js` wait up to 10s because of this. Lower it once fixed.
-
 ### Major dependency upgrades
 - [ ] parcel 2.9.3 -> 2.16.x. Tried 2.16.4 on 2026-12-23: build fails with "Undefined dialect json specified".
 - [ ] electron 40 -> 45
@@ -55,6 +46,14 @@ as a reference, and drop notes that have gone stale.
   - Needs a virtual path scheme for volume GUID paths, and a way to enumerate them (drive letter probing and
     the current PowerShell query do not return them).
 
+### Windows: drive listing follow ups
+- [ ] Check `fsutil fsinfo drives` on Windows 11, Windows Server, ARM64 and a non-English Windows. Only tested on
+      Windows 10 Pro 19045 (English UK, x64, not elevated) so far.
+- [ ] Check the probing fallback against a real disconnected network drive and an empty DVD drive. Only
+      simulated with a fake `access` so far.
+- [ ] The root dir tests in `test/test-dir.browser.js` still wait up to 10s. Lower it once the fsutil path has
+      been green in CI for a while.
+
 ### Tests
 - [ ] Watcher test "tauri watch support multiple watchers concurrently on same dir" timed out once at its 2s
       limit on Linux (normally about 0.5s). Raise the timeout if it shows up in CI.
@@ -71,3 +70,9 @@ as a reference, and drop notes that have gone stale.
       http-server, electron).
 - [x] 2026-12-23: CI runs Electron tests on macOS (arm64, intel), Ubuntu (x64, arm64) and Windows (x64, arm64).
       CLA check removed.
+- [x] 2026-12-23: Windows drive listing uses `fsutil fsinfo drives` first (reads assigned letters, does not touch
+      the drives) with a 5s cache of its response. If fsutil has not answered in 2s, drive letters are probed and
+      the letters that respond within 1s are returned (or the first one to respond after that, capped at 20s).
+      fsutil is left running for up to 20s and its response is cached for the next calls. Done in both
+      `src-electron/main-fs-ipc.js` and `src-node/phoenix-fs.js`. Replaced the PowerShell query that took 2.8s to
+      5.6s on the first call in CI; fsutil took about 40ms on the Windows VM.
