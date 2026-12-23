@@ -20,7 +20,8 @@ jobs:
           - windows-11-arm    # arm64
 
     runs-on: ${{ matrix.platform }}
-    timeout-minutes: 60
+    # A whole job takes 3 to 8 minutes. A stuck runner is stopped early instead of holding the pipeline for an hour.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: setup node
@@ -36,6 +37,7 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
       - name: install frontend dependencies
         shell: bash
+        timeout-minutes: 8
         # Root install scripts are skipped as tests run against the checked in release artifacts and don't need the
         # build tool chain. The native modules of the bundler(parcel) have no prebuilt binaries in some platforms
         # like windows arm64 and fail to install there. src-node and src-electron are installed with scripts as
@@ -50,8 +52,11 @@ jobs:
       # scripts/test-electron.js starts the test http server, runs electron and exits with the test exit code
       - name: Run electron integration tests in linux
         if: runner.os == 'Linux'
+        # the tests take 3 to 7 minutes, slowest in the intel mac runner
+        timeout-minutes: 10
         run: xvfb-run npm run test-electron-ci
 
       - name: Run electron integration tests in macos and windows
         if: runner.os != 'Linux'
+        timeout-minutes: 10
         run: npm run test-electron-ci
