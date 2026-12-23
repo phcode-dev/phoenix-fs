@@ -51,6 +51,11 @@ as a reference, and drop notes that have gone stale.
     and folder add events arrive. Seen with chokidar 3.6 over `\\localhost\c$`, with and without our ignore
     filter, while node's recursive `fs.watch` did report the delete. The UNC watch test does not assert this
     event. The native watcher planned for the folder rename bug may fix it, re-check then.
+  - No watch events arrive over `\\localhost\c$` in the GitHub windows runners (windows-latest and windows-11-arm,
+    2026-12-23), while file io there works and the same watch test passes in the Windows 10 VM. Cause not known:
+    either the runners do not deliver change notifications over the admin share, or our code. The UNC watch
+    test skips itself with a log line when no event arrives at all. Needs a debug run in CI that logs what
+    chokidar and `fs.watch` see there.
   - Watchers do not work at all in VirtualBox shared folders, as `\\VBoxSvr\share` or as a mapped drive letter:
     `fs.watch` throws `EISDIR` and chokidar reports it as an error, so `fs.watchAsync` fails. Other network file
     systems that have no change notifications will behave the same. A polling fallback (chokidar `usePolling`)
