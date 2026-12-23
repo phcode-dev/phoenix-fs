@@ -24,7 +24,7 @@ async function createWindow() {
             // in background/occluded (common in mac/windows CI and remote sessions), which times out tests.
             backgroundThrottling: false
         },
-        icon: path.join(__dirname, '..', 'src-tauri', 'icons', 'icon.png')
+        icon: path.join(__dirname, 'icon.png')
     });
 
     const webContents = mainWindow.webContents;

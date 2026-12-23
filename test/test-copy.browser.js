@@ -2,9 +2,6 @@
 
 function _setupTests(testTypeSrc, testTypeDst) {
     function consoleLogToShell(message) {
-        if(window.__TAURI__) {
-            return window.__TAURI__.invoke("console_log", {message});
-        }
         if(window.__ELECTRON__) {
             window.electronAppAPI.consoleLog(message);
             return Promise.resolve();
@@ -13,9 +10,6 @@ function _setupTests(testTypeSrc, testTypeDst) {
     }
 
     async function _getTestBaseDir() {
-        if(window.__TAURI__) {
-            return window.__TAURI__.path.appLocalDataDir();
-        }
         if(window.__ELECTRON__) {
             return window.electronFSAPI.appLocalDataDir();
         }
@@ -61,7 +55,7 @@ function _setupTests(testTypeSrc, testTypeDst) {
 
     before(async function () {
         this.timeout(15000);
-        if (window.__TAURI__ || window.__ELECTRON__) {
+        if (window.__ELECTRON__) {
             await window.waitForTrue(()=>{return window.isNodeSetup;}, 10000);
         }
         srcTestPath = await _getPathForTestType(testTypeSrc) + '/src';
@@ -283,7 +277,7 @@ describe(`Browser copy tests from "filer" to "filer"`, function () {
     _setupTests(TEST_TYPE_FILER, TEST_TYPE_FILER);
 });
 
-if(window.__TAURI__ || window.__ELECTRON__){
+if(window.__ELECTRON__){
     describe(`Browser copy tests from "tauri" to "tauri"`, function () {
         _setupTests(TEST_TYPE_TAURI, TEST_TYPE_TAURI);
     });
@@ -291,7 +285,7 @@ if(window.__TAURI__ || window.__ELECTRON__){
 
 if(window.supportsFsAccessAPIs){
     describe(`Browser copy tests from "fs access" to "fs access"`, function () {
-        if(window.__TAURI__ || window.__ELECTRON__){
+        if(window.__ELECTRON__){
             it(`fs access tests are disabled in tauri/electron`, function () {});
             return;
         }
@@ -302,7 +296,7 @@ if(window.supportsFsAccessAPIs){
 // between filer and fs access start
 if(window.supportsFsAccessAPIs){
     describe(`Browser copy tests from "filer" to "fs access"`, function () {
-        if(window.__TAURI__ || window.__ELECTRON__){
+        if(window.__ELECTRON__){
             it(`fs access tests are disabled in tauri/electron`, function () {});
             return;
         }
@@ -310,7 +304,7 @@ if(window.supportsFsAccessAPIs){
     });
 
     describe(`Browser copy tests from "fs access" to "filer"`, function () {
-        if(window.__TAURI__ || window.__ELECTRON__){
+        if(window.__ELECTRON__){
             it(`fs access tests are disabled in tauri/electron`, function () {});
             return;
         }
@@ -320,7 +314,7 @@ if(window.supportsFsAccessAPIs){
 // between filer and fs access end
 
 // between filer and tauri start
-if(window.__TAURI__ || window.__ELECTRON__){
+if(window.__ELECTRON__){
     describe(`Browser copy tests from "filer" to "tauri"`, function () {
         _setupTests(TEST_TYPE_FILER, TEST_TYPE_TAURI);
     });

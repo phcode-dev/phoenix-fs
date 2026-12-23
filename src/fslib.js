@@ -33,7 +33,6 @@ if (typeof globalObject === 'undefined') {
 
 const {ERR_CODES, Errors} = require('./errno');
 const {NativeFS} = require('./fslib_native');
-const {TauriFS} = require('./fslib_tauri');
 const {ElectronFS} = require('./fslib_electron');
 const {NodeTauriFS} = require('./fslib_node_ws');
 const {FilerFSModified} = require('./fslib_filer');
@@ -108,33 +107,24 @@ const fileSystemLib = {
         return NativeFS.mountNativeFolder(...args);
     },
     openTauriFilePickerAsync: function (options) {
-        if(globalObject.__ELECTRON__) {
-            return ElectronFS.openElectronFilePickerAsync(options);
-        }
-        return TauriFS.openTauriFilePickerAsync(options);
+        return ElectronFS.openElectronFilePickerAsync(options);
     },
     openTauriFileSaveDialogueAsync: function (options) {
-        if(globalObject.__ELECTRON__) {
-            return ElectronFS.openElectronFileSaveDialogueAsync(options);
-        }
-        return TauriFS.openTauriFileSaveDialogueAsync(options);
+        return ElectronFS.openElectronFileSaveDialogueAsync(options);
     },
     getTauriPlatformPath: function (virtualPath) {
-        if(TauriFS.isTauriPath(virtualPath) || TauriFS.isTauriSubPath(virtualPath)) {
-            return TauriFS.getTauriPlatformPath(virtualPath);
+        if(ElectronFS.isTauriPath(virtualPath) || ElectronFS.isTauriSubPath(virtualPath)) {
+            return ElectronFS.getTauriPlatformPath(virtualPath);
         }
         return null;
     },
     getTauriVirtualPath: function (platformPath) {
-        return TauriFS.getTauriVirtualPath(platformPath);
+        return ElectronFS.getTauriVirtualPath(platformPath);
     },
     readdir: function (...args) { // (path, options, callback)
         let path = args[0];
-        if(TauriFS.isTauriPath(path) || TauriFS.isTauriSubPath(path)) {
-            if(globalObject.__ELECTRON__) {
-                return ElectronFS.readdir(...args);
-            }
-            return TauriFS.readdir(...args);
+        if(ElectronFS.isTauriPath(path) || ElectronFS.isTauriSubPath(path)) {
+            return ElectronFS.readdir(...args);
         }
         if(Mounts.isMountPath(path) || Mounts.isMountSubPath(path)) {
             return NativeFS.readdir(...args);
@@ -147,11 +137,8 @@ const fileSystemLib = {
             let callback = args[_getFirstFunctionIndex(args)];
             return callback(new Errors.EINVAL(`Error Invalid path for stat: ${path}`));
         }
-        if(TauriFS.isTauriSubPath(path)) {
-            if(globalObject.__ELECTRON__) {
-                return ElectronFS.stat(...args);
-            }
-            return TauriFS.stat(...args);
+        if(ElectronFS.isTauriSubPath(path)) {
+            return ElectronFS.stat(...args);
         }
         if(Mounts.isMountSubPath(path)) {
             return NativeFS.stat(...args);
@@ -160,11 +147,8 @@ const fileSystemLib = {
     },
     readFile: function (...args) { // (path, options, callback)
         let path = args[0];
-        if(TauriFS.isTauriSubPath(path)) {
-            if(globalObject.__ELECTRON__) {
-                return ElectronFS.readFile(...args);
-            }
-            return TauriFS.readFile(...args);
+        if(ElectronFS.isTauriSubPath(path)) {
+            return ElectronFS.readFile(...args);
         } else if(Mounts.isMountSubPath(path)) {
             return NativeFS.readFile(...args);
         }
@@ -192,11 +176,8 @@ const fileSystemLib = {
             args[callbackIndex] = callbackInterceptor;
         }
 
-        if(TauriFS.isTauriSubPath(path)) {
-            if(globalObject.__ELECTRON__) {
-                return ElectronFS.writeFile(...args);
-            }
-            return TauriFS.writeFile(...args);
+        if(ElectronFS.isTauriSubPath(path)) {
+            return ElectronFS.writeFile(...args);
         }
         fileSystemLib.stat(path, (err)=>{
             if(err && err.code === ERR_CODES.ERROR_CODES.ENOENT){
@@ -225,11 +206,8 @@ const fileSystemLib = {
             args[callbackIndex] = callbackInterceptor;
         }
 
-        if(TauriFS.isTauriSubPath(path)) {
-            if(globalObject.__ELECTRON__) {
-                return ElectronFS.mkdirs(...args);
-            }
-            return TauriFS.mkdirs(...args);
+        if(ElectronFS.isTauriSubPath(path)) {
+            return ElectronFS.mkdirs(...args);
         }
         if(Mounts.isMountSubPath(path)) {
             return NativeFS.mkdir(...args);
@@ -240,14 +218,14 @@ const fileSystemLib = {
         function callbackInterceptor(...args) {
             let err = args.length >= 1 ? args[0] : null;
             if(!err){
-                if(!TauriFS.isTauriSubPath(oldPath) || !TauriFS.isTauriSubPath(newPath)) {
+                if(!ElectronFS.isTauriSubPath(oldPath) || !ElectronFS.isTauriSubPath(newPath)) {
                     // we only need to manually handle watch events for non tauri paths as tauri watch is done at node
                     fileSystemLib.stat(newPath, (err, stat)=>{
                         const isDir = !err && stat.isDirectory();
-                        if(!TauriFS.isTauriSubPath(oldPath)) {
+                        if(!ElectronFS.isTauriSubPath(oldPath)) {
                             FsWatch.reportUnlinkEvent(oldPath, isDir);
                         }
-                        if(!TauriFS.isTauriSubPath(newPath)) {
+                        if(!ElectronFS.isTauriSubPath(newPath)) {
                             FsWatch.reportCreateEvent(newPath, isDir);
                         }
                     });
@@ -264,18 +242,15 @@ const fileSystemLib = {
         if(Mounts.isMountPath(oldPath) || Mounts.isMountPath(newPath)) {
             cb(new Errors.EPERM('Mount root directory cannot be renamed.'));
             return;
-        } else if(TauriFS.isTauriPath(oldPath) || TauriFS.isTauriPath(newPath)) {
+        } else if(ElectronFS.isTauriPath(oldPath) || ElectronFS.isTauriPath(newPath)) {
             cb(new Errors.EPERM('Tauri root directory cannot be renamed.'));
             return;
         }
         if(oldPath !== newPath && oldPath.toLowerCase() === newPath.toLowerCase()) {
             // in windows, we should be able to rename "a.txt" to "A.txt". Since windows is case-insensitive,
             // the below stat(A.txt) will return a stat for "a.txt" which is not what we want.
-            if(TauriFS.isTauriSubPath(oldPath) && TauriFS.isTauriSubPath(newPath)) {
-                if(globalObject.__ELECTRON__) {
-                    return ElectronFS.rename(oldPath, newPath, callbackInterceptor);
-                }
-                return TauriFS.rename(oldPath, newPath, callbackInterceptor);
+            if(ElectronFS.isTauriSubPath(oldPath) && ElectronFS.isTauriSubPath(newPath)) {
+                return ElectronFS.rename(oldPath, newPath, callbackInterceptor);
             } else if(Mounts.isMountSubPath(oldPath) && Mounts.isMountSubPath(newPath)) {
                 return NativeFS.renameSameNameDiffCase(oldPath, newPath, callbackInterceptor);
             }
@@ -286,11 +261,8 @@ const fileSystemLib = {
                 cb(new Errors.EEXIST('Cannot rename, The destination path exists: ' + newPath));
                 return ;
             }
-            if(TauriFS.isTauriSubPath(oldPath) && TauriFS.isTauriSubPath(newPath)) {
-                if(globalObject.__ELECTRON__) {
-                    return ElectronFS.rename(oldPath, newPath, callbackInterceptor);
-                }
-                return TauriFS.rename(oldPath, newPath, callbackInterceptor);
+            if(ElectronFS.isTauriSubPath(oldPath) && ElectronFS.isTauriSubPath(newPath)) {
+                return ElectronFS.rename(oldPath, newPath, callbackInterceptor);
             } else if(Mounts.isMountSubPath(oldPath) && Mounts.isMountSubPath(newPath)) {
                 return NativeFS.rename(oldPath, newPath, callbackInterceptor);
             }
@@ -309,14 +281,11 @@ const fileSystemLib = {
             }
         }
 
-        if(Mounts.isMountPath(path) || TauriFS.isTauriPath(path)) {
+        if(Mounts.isMountPath(path) || ElectronFS.isTauriPath(path)) {
             callbackInterceptor(new Errors.EPERM('Mount root directory cannot be deleted.'));
             return ;
-        } else if(TauriFS.isTauriSubPath(path)) {
-            if(globalObject.__ELECTRON__) {
-                return ElectronFS.unlink(path, callbackInterceptor);
-            }
-            return TauriFS.unlink(path, callbackInterceptor);
+        } else if(ElectronFS.isTauriSubPath(path)) {
+            return ElectronFS.unlink(path, callbackInterceptor);
         }
 
         fileSystemLib.stat(path, (err, stat)=>{
@@ -352,17 +321,13 @@ const fileSystemLib = {
         }
         // we have two implementation here even though the globalCopy fn is capable of copying anywhere. Native has its
         // own impl to prevent large number of file node io in fs access impl.
-        // Ideally we should have a tauri copy impl too, but to unblock main thread while copy, we need to
-        // spawn different threads in rust and write tauri handlers which is pretty complex atm. so instead we will
-        // fall back to global copy here and will use node Tauri web socket fs adapter as and when it becomes available.
+        // For native(/tauri/) paths, we copy with the node web socket fs adapter when it is available as it
+        // doesn't block the main thread. Else we fall back to global copy.
         if(Mounts.isMountSubPath(src) && Mounts.isMountSubPath(dst)) {
             return NativeFS.copy(src, dst, callbackInterceptor);
-        } else if(TauriFS.isTauriSubPath(src) && TauriFS.isTauriSubPath(dst)) {
-            if(globalObject.__ELECTRON__ && ElectronFS.canCopy()) {
+        } else if(ElectronFS.isTauriSubPath(src) && ElectronFS.isTauriSubPath(dst)) {
+            if(ElectronFS.canCopy()) {
                 return ElectronFS.copy(src, dst, callbackInterceptor);
-            }
-            if(TauriFS.canCopy()) {
-                return TauriFS.copy(src, dst, callbackInterceptor);
             }
             return globalCopy(src, dst, callbackInterceptor);
         } else {
@@ -370,16 +335,13 @@ const fileSystemLib = {
         }
     },
     showSaveDialog: function (options) {
-        if(globalObject.__ELECTRON__){
-            return fileSystemLib.openElectronFileSaveDialogueAsync(options);
-        }
-        // Default to Tauri for native environments (including workers via WebSocket)
+        // The api name has `Tauri` for backward compatibility. This opens the electron save dialogue.
         return fileSystemLib.openTauriFileSaveDialogueAsync(options);
     },
     watchAsync: function (path, gitIgnorePaths="") {
-        if(TauriFS.isTauriPath(path)) {
+        if(ElectronFS.isTauriPath(path)) {
             throw new Errors.EPERM('Cannot watch root directory!', path);
-        } else if(TauriFS.isTauriSubPath(path)) {
+        } else if(ElectronFS.isTauriSubPath(path)) {
             return NodeTauriFS.watchAsync(path, gitIgnorePaths);
         }
         return FsWatch.watchAsync(path, gitIgnorePaths);
@@ -416,11 +378,8 @@ const fileSystemLib = {
 
         if (!recursive) {
             fileSystemLib.mkdir(path, mode, callback);
-        } else if(TauriFS.isTauriSubPath(path)) {
-            if(globalObject.__ELECTRON__) {
-                return ElectronFS.mkdirs(path, mode, true, callback);
-            }
-            return TauriFS.mkdirs(path, mode, true, callback);
+        } else if(ElectronFS.isTauriSubPath(path)) {
+            return ElectronFS.mkdirs(path, mode, true, callback);
         } else {
             _mkdir_p(fileSystemLib, path, mode, callback);
         }
@@ -438,16 +397,10 @@ const fileSystemLib = {
         return NodeTauriFS.getNodeWSEndpoint();
     },
     forceUseNodeWSEndpoint: function (use) {
-        if(globalObject.__ELECTRON__) {
-            return ElectronFS.forceUseNodeWSEndpoint(use);
-        }
-        return TauriFS.forceUseNodeWSEndpoint(use);
+        return ElectronFS.forceUseNodeWSEndpoint(use);
     },
     preferNodeWSEndpoint: function (use) {
-        if(globalObject.__ELECTRON__) {
-            return ElectronFS.preferNodeWSEndpoint(use);
-        }
-        return TauriFS.preferNodeWSEndpoint(use);
+        return ElectronFS.preferNodeWSEndpoint(use);
     },
     BYTE_ARRAY_ENCODING: Constants.BYTE_ARRAY_ENCODING,
     MOUNT_POINT_ROOT: Constants.MOUNT_POINT_ROOT,

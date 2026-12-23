@@ -5,7 +5,6 @@ node_modules
 .idea
 .parcel-cache
 
-src-tauri/target
 dist/*
 !dist/virtualfs.js
 !dist/virtualfs.js.map

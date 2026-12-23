@@ -21,13 +21,13 @@
         if(window.showOpenFilePicker){
            window.supportsFsAccessAPIs = true;
         }
-        if(window.__TAURI__ || window.__ELECTRON__) {
+        if(window.__ELECTRON__) {
             window.supportsFsAccessAPIs = false; // use native fs apis directly
         }
         const TEST_TYPE_FS_ACCESS = "fs access";
         const TEST_TYPE_FILER = "filer";
-        const TEST_TYPE_TAURI = "tauri"; // electron will reuse this. tauri is our native edge name(which includes electron)
-        const TEST_TYPE_TAURI_WS = "tauriWs"; // electron will reuse this
+        const TEST_TYPE_TAURI = "tauri"; // native paths via electron ipc. the `tauri` name is retained for the /tauri/ path prefix
+        const TEST_TYPE_TAURI_WS = "tauriWs"; // native paths via node websocket
         window.IS_WINDOWS = navigator.userAgent.includes('Windows');
     </script>
     <script>
@@ -39,61 +39,12 @@
         };
         let command, child;
         let commandId = 0, pendingCommands = {};
-        if(window.__TAURI__){
-            window.__TAURI__.path.resolveResource("node-src/index.js").then(async nodeSrcPath=>{
-                // Strip Windows UNC prefix (\\?\) that Tauri adds on Windows
-                // Node 24 doesn't handle UNC paths correctly in module resolution
-                if (window.IS_WINDOWS && nodeSrcPath.startsWith('\\\\?\\')) {
-                    nodeSrcPath = nodeSrcPath.slice(4);
-                }
-                command = new window.__TAURI__.shell.Command('node', ['--inspect', nodeSrcPath]);
-                command.on('close', data => {
-                    window.isNodeTerminated = true;
-                    console.log(`Node: command finished with code ${data.code} and signal ${data.signal}`)
-                });
-                command.on('error', error => console.error(`Node: command error: "${error}"`));
-                command.stdout.on('data', line => {
-                    if(line){
-                        if(line.trim().startsWith("{")){
-                            // its a js object
-                            const jsonMsg = JSON.parse(line);
-                            pendingCommands[jsonMsg.commandId].resolve(jsonMsg.message);
-                            delete pendingCommands[jsonMsg.commandId];
-                        } else {
-                            console.log(`Node: ${line}`);
-                        }
-                    }
-                });
-                command.stderr.on('data', line => console.error(`Node: ${line}`));
-                child = await command.spawn();
-
-                window.execNode = function (commandCode) {
-                    const newCommandID = commandId ++;
-                    child.write(JSON.stringify({commandCode: commandCode, commandId: newCommandID}) + "\n");
-                    let resolveP, rejectP;
-                    const promise = new Promise((resolve, reject) => {resolveP = resolve; rejectP=reject;});
-                    pendingCommands[newCommandID]= {resolve:resolveP, reject:rejectP};
-                    return promise;
-                }
-                execNode(NODE_COMMANDS.GET_PORT)
-                    .then(async message=>{
-                        window.nodeWSEndpoint = `ws://localhost:${message.port}/phoenixFS`;
-                        await fs.setNodeWSEndpoint(`ws://localhost:${message.port}/phoenixFS`);
-                        window.isNodeSetup = true;
-                    });
-                setInterval(()=>{
-                    if(!window.isNodeTerminated) {
-                        execNode(NODE_COMMANDS.HEART_BEAT);
-                    }
-                },10000);
-            }). catch(console.error);
-        }
         // Electron detection and setup
         if(window.electronAppAPI){
             window.electronFSAPI.documentDir().then(d => console.log("Electron documentsDir:", d));
             window.electronFSAPI.appLocalDataDir().then(d => console.log("Electron appDataDir:", d));
             window.electronAppAPI.getAppPath().then(appPath => {
-                const nodeSrcPath = appPath + "/../src-tauri/node-src/index.js";
+                const nodeSrcPath = appPath + "/../src-node/index.js";
                 return window.electronAppAPI.spawnProcess('node', ['--inspect', nodeSrcPath]);
             }).then(async (myInstanceId) => {
                 window.electronAppAPI.onProcessClose((instanceId, data) => {
@@ -165,32 +116,14 @@
         window.virtualTestPath = '/test-phoenix-fs';
 
         function observeRunStatus(runner) {
-            if(!window.__TAURI__ && !window.__ELECTRON__){
+            if(!window.__ELECTRON__){
                 return;
             }
 
             let consoleLogToShell;
             let quitIfNeeded;
 
-            if(window.__TAURI__) {
-                console.log("setting up tauri test reporters to log to system console.");
-                consoleLogToShell = function(message) {
-                    return window.__TAURI__.invoke("console_log", {message});
-                };
-                quitIfNeeded = async function(exitStatus) {
-                    if(!location.href.startsWith("http://localhost:8081/test/")) {
-                        // during development, we dont switch off node at end of tests for ease of development and debug
-                        fs.stopNodeWSEndpoint();
-                        window.execNode(NODE_COMMANDS.TERMINATE);
-                        await waitForTrue(()=>{return window.isNodeTerminated;},1000);
-                    }
-                    window.__TAURI__.cli.getMatches().then(matches=>{
-                        if(matches?.args["quit-when-done"]?.occurrences) {
-                            window.__TAURI__.process.exit(exitStatus)
-                        }
-                    });
-                };
-            } else if(window.__ELECTRON__) {
+            if(window.__ELECTRON__) {
                 console.log("setting up electron test reporters to log to system console.");
                 consoleLogToShell = function(message) {
                     window.electronAppAPI.consoleLog(message);
@@ -269,7 +202,7 @@
             });
         }
         function runNativeAppTests() {
-            if(window.__TAURI__ || window.__ELECTRON__){
+            if(window.__ELECTRON__){
                 window.tauriTests = true; // reuse tauriTests flag for both
                 console.log("Native app env detected. Running native app tests.");
                 document.getElementById('openFolderButton').style = "display:none";

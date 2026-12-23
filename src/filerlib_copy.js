@@ -22,7 +22,7 @@
 /*eslint strict: ["error", "global"]*/
 
 
-const {TauriFS} = require('./fslib_tauri');
+const {Utils} = require('./utils');
 const {Mounts} = require('./fslib_mounts');
 const {Constants} = require('./constants');
 const {ERR_CODES, Errors} = require('./errno');
@@ -66,7 +66,7 @@ function _readDir(path) {
 
 function _copyFileContents(src, dst) {
     let encoding = Constants.BINARY_ENCODING; // this is the Filer default binary return object
-    if((TauriFS.isTauriSubPath(src) && TauriFS.isTauriSubPath(dst)) ||
+    if((Utils.isTauriSubPath(src) && Utils.isTauriSubPath(dst)) ||
         (Mounts.isMountSubPath(src) && Mounts.isMountSubPath(dst))){
         encoding = Constants.BYTE_ARRAY_ENCODING; // this is the browser native encoding to make copying faster
     }

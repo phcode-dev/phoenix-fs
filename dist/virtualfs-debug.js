@@ -4523,6 +4523,18 @@ const $11f6e1bf559d811f$var$isObject = (val)=>val && typeof val === "object" && 
  * const isMatch = picomatch('*.!(*a)');
  * console.log(isMatch('a.a')); //=> false
  * console.log(isMatch('a.b')); //=> true
+ *
+ * // For environments without `node.js`, `picomatch/posix` provides you a dependency-free matcher, without automatic OS detection.
+ * const picomatch = require('picomatch/posix');
+ * // the same API, defaulting to posix paths
+ * const isMatch = picomatch('a/*');
+ * console.log(isMatch('a\\b')); //=> false
+ * console.log(isMatch('a/b')); //=> true
+ *
+ * // you can still configure the matcher function to accept windows paths
+ * const isMatch = picomatch('a/*', { options: windows });
+ * console.log(isMatch('a\\b')); //=> true
+ * console.log(isMatch('a/b')); //=> true
  * ```
  * @name picomatch
  * @param {String|Array} `globs` One or more glob patterns.
@@ -4640,9 +4652,11 @@ const $11f6e1bf559d811f$var$isObject = (val)=>val && typeof val === "object" && 
  * @param {RegExp|String} `glob` Glob pattern or regex created by [.makeRe](#makeRe).
  * @return {Boolean}
  * @api public
- */ $11f6e1bf559d811f$var$picomatch.matchBase = (input, glob, options)=>{
+ */ $11f6e1bf559d811f$var$picomatch.matchBase = (input, glob, options, posix = options && options.windows)=>{
     const regex = glob instanceof RegExp ? glob : $11f6e1bf559d811f$var$picomatch.makeRe(glob, options);
-    return regex.test($lqji5.basename(input));
+    return regex.test($lqji5.basename(input, {
+        windows: posix
+    }));
 };
 /**
  * Returns true if **any** of the given glob `patterns` match the specified `string`.
@@ -4709,6 +4723,14 @@ const $11f6e1bf559d811f$var$isObject = (val)=>val && typeof val === "object" && 
  * Compile a regular expression from the `state` object returned by the
  * [parse()](#parse) method.
  *
+ * ```js
+ * const picomatch = require('picomatch');
+ * const state = picomatch.parse('*.js');
+ * // picomatch.compileRe(state[, options]);
+ *
+ * console.log(picomatch.compileRe(state));
+ * //=> /^(?:(?!\.)(?=.)[^/]*?\.js)$/
+ * ```
  * @param {Object} `state`
  * @param {Object} `options`
  * @param {Boolean} `returnOutput` Intended for implementors, this argument allows you to return the raw output from the parser.
@@ -4731,10 +4753,10 @@ const $11f6e1bf559d811f$var$isObject = (val)=>val && typeof val === "object" && 
  *
  * ```js
  * const picomatch = require('picomatch');
- * const state = picomatch.parse('*.js');
- * // picomatch.compileRe(state[, options]);
+ * // picomatch.makeRe(state[, options]);
  *
- * console.log(picomatch.compileRe(state));
+ * const result = picomatch.makeRe('*.js');
+ * console.log(result);
  * //=> /^(?:(?!\.)(?=.)[^/]*?\.js)$/
  * ```
  * @param {String} `state` The object returned from the `.parse` method.
@@ -4831,7 +4853,7 @@ const $b50c29a82fde2666$var$depth = (token)=>{
  */ const $b50c29a82fde2666$var$scan = (input, options)=>{
     const opts = options || {};
     const length = input.length - 1;
-    const scanToEnd = opts.parts === true || opts.scanToEnd === true;
+    const scanToEnd = opts.parts === true || opts.tokens === true || opts.scanToEnd === true;
     const slashes = [];
     const tokens = [];
     const parts = [];
@@ -4935,14 +4957,18 @@ const $b50c29a82fde2666$var$depth = (token)=>{
                 finished = true;
                 if (code === $b50c29a82fde2666$require$CHAR_EXCLAMATION_MARK && index === start) negatedExtglob = true;
                 if (scanToEnd === true) {
+                    let parens = 0;
                     while(eos() !== true && (code = advance())){
                         if (code === $b50c29a82fde2666$require$CHAR_BACKWARD_SLASH) {
                             backslashes = token.backslashes = true;
-                            code = advance();
+                            advance();
                             continue;
                         }
-                        if (code === $b50c29a82fde2666$require$CHAR_RIGHT_PARENTHESES) {
-                            isGlob = token.isGlob = true;
+                        if (code === $b50c29a82fde2666$require$CHAR_LEFT_PARENTHESES) {
+                            parens++;
+                            continue;
+                        }
+                        if (code === $b50c29a82fde2666$require$CHAR_RIGHT_PARENTHESES && --parens === 0) {
                             finished = true;
                             break;
                         }
@@ -4990,13 +5016,18 @@ const $b50c29a82fde2666$var$depth = (token)=>{
         if (opts.noparen !== true && code === $b50c29a82fde2666$require$CHAR_LEFT_PARENTHESES) {
             isGlob = token.isGlob = true;
             if (scanToEnd === true) {
+                let parens = 1;
                 while(eos() !== true && (code = advance())){
-                    if (code === $b50c29a82fde2666$require$CHAR_LEFT_PARENTHESES) {
+                    if (code === $b50c29a82fde2666$require$CHAR_BACKWARD_SLASH) {
                         backslashes = token.backslashes = true;
-                        code = advance();
+                        advance();
                         continue;
                     }
-                    if (code === $b50c29a82fde2666$require$CHAR_RIGHT_PARENTHESES) {
+                    if (code === $b50c29a82fde2666$require$CHAR_LEFT_PARENTHESES) {
+                        parens++;
+                        continue;
+                    }
+                    if (code === $b50c29a82fde2666$require$CHAR_RIGHT_PARENTHESES && --parens === 0) {
                         finished = true;
                         break;
                     }
@@ -5059,7 +5090,7 @@ const $b50c29a82fde2666$var$depth = (token)=>{
     if (opts.parts === true || opts.tokens === true) {
         let prevIndex;
         for(let idx = 0; idx < slashes.length; idx++){
-            const n = prevIndex ? prevIndex + 1 : start;
+            const n = prevIndex !== undefined ? prevIndex + 1 : start;
             const i = slashes[idx];
             const value = input.slice(n, i);
             if (opts.tokens) {
@@ -5070,17 +5101,18 @@ const $b50c29a82fde2666$var$depth = (token)=>{
                 $b50c29a82fde2666$var$depth(tokens[idx]);
                 state.maxDepth += tokens[idx].depth;
             }
-            if (idx !== 0 || value !== "") parts.push(value);
-            prevIndex = i;
-        }
-        if (prevIndex && prevIndex + 1 < input.length) {
-            const value = input.slice(prevIndex + 1);
-            parts.push(value);
-            if (opts.tokens) {
-                tokens[tokens.length - 1].value = value;
-                $b50c29a82fde2666$var$depth(tokens[tokens.length - 1]);
-                state.maxDepth += tokens[tokens.length - 1].depth;
+            if (i >= start) {
+                parts.push(value);
+                prevIndex = i;
             }
+        }
+        const n = prevIndex !== undefined ? prevIndex + 1 : start;
+        const value = input.slice(n);
+        parts.push(value);
+        if (opts.tokens && prevIndex && prevIndex + 1 < input.length) {
+            tokens[tokens.length - 1].value = value;
+            $b50c29a82fde2666$var$depth(tokens[tokens.length - 1]);
+            state.maxDepth += tokens[tokens.length - 1].depth;
         }
         state.slashes = slashes;
         state.parts = parts;
@@ -5100,16 +5132,19 @@ $parcel$export(module.exports, "escapeLast", () => $f98afd6d618589fd$export$13d0
 $parcel$export(module.exports, "removePrefix", () => $f98afd6d618589fd$export$f2888183a34644d4, (v) => $f98afd6d618589fd$export$f2888183a34644d4 = v);
 $parcel$export(module.exports, "wrapOutput", () => $f98afd6d618589fd$export$25bddda26836484b, (v) => $f98afd6d618589fd$export$25bddda26836484b = v);
 $parcel$export(module.exports, "basename", () => $f98afd6d618589fd$export$9bf319d8f74f51d1, (v) => $f98afd6d618589fd$export$9bf319d8f74f51d1 = v);
-var $f98afd6d618589fd$export$a6cdc56e425d0d0a;
+/*global navigator*/ var $f98afd6d618589fd$export$a6cdc56e425d0d0a;
 var $f98afd6d618589fd$export$6540a013a39bb50d;
 var $f98afd6d618589fd$export$a92319f7ab133839;
 var $f98afd6d618589fd$export$104ed90cc1a13451;
 var $f98afd6d618589fd$export$e610e037975797ee;
+var $f98afd6d618589fd$export$f993c945890e93ba;
 var $f98afd6d618589fd$export$f403de0a7ba7a743;
 var $f98afd6d618589fd$export$13d0f4185f159c8;
 var $f98afd6d618589fd$export$f2888183a34644d4;
 var $f98afd6d618589fd$export$25bddda26836484b;
 var $f98afd6d618589fd$export$9bf319d8f74f51d1;
+
+var $FkHbz = parcelRequire("FkHbz");
 "use strict";
 
 var $emsfP = parcelRequire("emsfP");
@@ -5122,6 +5157,14 @@ $f98afd6d618589fd$export$6540a013a39bb50d = (str)=>$f98afd6d618589fd$require$REG
 $f98afd6d618589fd$export$a92319f7ab133839 = (str)=>str.length === 1 && $f98afd6d618589fd$export$6540a013a39bb50d(str);
 $f98afd6d618589fd$export$104ed90cc1a13451 = (str)=>str.replace($f98afd6d618589fd$require$REGEX_SPECIAL_CHARS_GLOBAL, "\\$1");
 $f98afd6d618589fd$export$e610e037975797ee = (str)=>str.replace($f98afd6d618589fd$require$REGEX_BACKSLASH, "/");
+$f98afd6d618589fd$export$f993c945890e93ba = ()=>{
+    if (typeof navigator !== "undefined" && navigator.platform) {
+        const platform = navigator.platform.toLowerCase();
+        return platform === "win32" || platform === "windows";
+    }
+    if (typeof $FkHbz !== "undefined" && $FkHbz.platform) return $FkHbz.platform === "win32";
+    return false;
+};
 $f98afd6d618589fd$export$f403de0a7ba7a743 = (str)=>{
     return str.replace($f98afd6d618589fd$require$REGEX_REMOVE_BACKSLASH, (match)=>{
         return match === "\\" ? "" : match;
@@ -5160,6 +5203,7 @@ parcelRequire.register("emsfP", function(module, exports) {
 "use strict";
 const $a749097ad8937d36$var$WIN_SLASH = "\\\\/";
 const $a749097ad8937d36$var$WIN_NO_SLASH = `[^${$a749097ad8937d36$var$WIN_SLASH}]`;
+const $a749097ad8937d36$var$DEFAULT_MAX_EXTGLOB_RECURSION = 0;
 /**
  * Posix glob regex
  */ const $a749097ad8937d36$var$DOT_LITERAL = "\\.";
@@ -5216,6 +5260,7 @@ const $a749097ad8937d36$var$POSIX_CHARS = {
 /**
  * POSIX Bracket Regex
  */ const $a749097ad8937d36$var$POSIX_REGEX_SOURCE = {
+    __proto__: null,
     alnum: "a-zA-Z0-9",
     alpha: "a-zA-Z",
     ascii: "\\x00-\\x7F",
@@ -5232,6 +5277,7 @@ const $a749097ad8937d36$var$POSIX_CHARS = {
     xdigit: "A-Fa-f0-9"
 };
 module.exports = {
+    DEFAULT_MAX_EXTGLOB_RECURSION: $a749097ad8937d36$var$DEFAULT_MAX_EXTGLOB_RECURSION,
     MAX_LENGTH: 65536,
     POSIX_REGEX_SOURCE: $a749097ad8937d36$var$POSIX_REGEX_SOURCE,
     // regular expressions
@@ -5243,6 +5289,7 @@ module.exports = {
     REGEX_REMOVE_BACKSLASH: /(?:\[.*?[^\\]\]|\\(?=.))/g,
     // Replace globs with equivalent patterns to reduce parsing time.
     REPLACEMENTS: {
+        __proto__: null,
         "***": "*",
         "**/**": "**",
         "**/**/**": "**"
@@ -5361,6 +5408,213 @@ var $lqji5 = parcelRequire("lqji5");
  * Create the message for a syntax error
  */ const $24735b10edf6186b$var$syntaxError = (type, char)=>{
     return `Missing ${type}: "${char}" - use "\\\\${char}" to match literal characters`;
+};
+const $24735b10edf6186b$var$splitTopLevel = (input)=>{
+    const parts = [];
+    let bracket = 0;
+    let paren = 0;
+    let quote = 0;
+    let value = "";
+    let escaped = false;
+    for (const ch of input){
+        if (escaped === true) {
+            value += ch;
+            escaped = false;
+            continue;
+        }
+        if (ch === "\\") {
+            value += ch;
+            escaped = true;
+            continue;
+        }
+        if (ch === '"') {
+            quote = quote === 1 ? 0 : 1;
+            value += ch;
+            continue;
+        }
+        if (quote === 0) {
+            if (ch === "[") bracket++;
+            else if (ch === "]" && bracket > 0) bracket--;
+            else if (bracket === 0) {
+                if (ch === "(") paren++;
+                else if (ch === ")" && paren > 0) paren--;
+                else if (ch === "|" && paren === 0) {
+                    parts.push(value);
+                    value = "";
+                    continue;
+                }
+            }
+        }
+        value += ch;
+    }
+    parts.push(value);
+    return parts;
+};
+const $24735b10edf6186b$var$isPlainBranch = (branch)=>{
+    let escaped = false;
+    for (const ch of branch){
+        if (escaped === true) {
+            escaped = false;
+            continue;
+        }
+        if (ch === "\\") {
+            escaped = true;
+            continue;
+        }
+        if (/[?*+@!()[\]{}]/.test(ch)) return false;
+    }
+    return true;
+};
+const $24735b10edf6186b$var$normalizeSimpleBranch = (branch)=>{
+    let value = branch.trim();
+    let changed = true;
+    while(changed === true){
+        changed = false;
+        if (/^@\([^\\()[\]{}|]+\)$/.test(value)) {
+            value = value.slice(2, -1);
+            changed = true;
+        }
+    }
+    if (!$24735b10edf6186b$var$isPlainBranch(value)) return;
+    return value.replace(/\\(.)/g, "$1");
+};
+const $24735b10edf6186b$var$hasRepeatedCharPrefixOverlap = (branches)=>{
+    const values = branches.map($24735b10edf6186b$var$normalizeSimpleBranch).filter(Boolean);
+    for(let i = 0; i < values.length; i++)for(let j = i + 1; j < values.length; j++){
+        const a = values[i];
+        const b = values[j];
+        const char = a[0];
+        if (!char || a !== char.repeat(a.length) || b !== char.repeat(b.length)) continue;
+        if (a === b || a.startsWith(b) || b.startsWith(a)) return true;
+    }
+    return false;
+};
+const $24735b10edf6186b$var$parseRepeatedExtglob = (pattern, requireEnd = true)=>{
+    if (pattern[0] !== "+" && pattern[0] !== "*" || pattern[1] !== "(") return;
+    let bracket = 0;
+    let paren = 0;
+    let quote = 0;
+    let escaped = false;
+    for(let i = 1; i < pattern.length; i++){
+        const ch = pattern[i];
+        if (escaped === true) {
+            escaped = false;
+            continue;
+        }
+        if (ch === "\\") {
+            escaped = true;
+            continue;
+        }
+        if (ch === '"') {
+            quote = quote === 1 ? 0 : 1;
+            continue;
+        }
+        if (quote === 1) continue;
+        if (ch === "[") {
+            bracket++;
+            continue;
+        }
+        if (ch === "]" && bracket > 0) {
+            bracket--;
+            continue;
+        }
+        if (bracket > 0) continue;
+        if (ch === "(") {
+            paren++;
+            continue;
+        }
+        if (ch === ")") {
+            paren--;
+            if (paren === 0) {
+                if (requireEnd === true && i !== pattern.length - 1) return;
+                return {
+                    type: pattern[0],
+                    body: pattern.slice(2, i),
+                    end: i
+                };
+            }
+        }
+    }
+};
+const $24735b10edf6186b$var$buildCharClassStar = (chars)=>{
+    const source = chars.length === 1 ? $lqji5.escapeRegex(chars[0]) : `[${chars.map((ch)=>$lqji5.escapeRegex(ch)).join("")}]`;
+    return `${source}*`;
+};
+const $24735b10edf6186b$var$getStarExtglobSequenceChars = (pattern)=>{
+    let index = 0;
+    const chars = [];
+    while(index < pattern.length){
+        const match = $24735b10edf6186b$var$parseRepeatedExtglob(pattern.slice(index), false);
+        if (!match || match.type !== "*") return;
+        const branches = $24735b10edf6186b$var$splitTopLevel(match.body).map((branch)=>branch.trim());
+        if (branches.length !== 1) return;
+        const branch = $24735b10edf6186b$var$normalizeSimpleBranch(branches[0]);
+        if (!branch || branch.length !== 1) return;
+        chars.push(branch);
+        index += match.end + 1;
+    }
+    if (chars.length < 1) return;
+    return chars;
+};
+const $24735b10edf6186b$var$repeatedExtglobRecursion = (pattern)=>{
+    let depth = 0;
+    let value = pattern.trim();
+    let match = $24735b10edf6186b$var$parseRepeatedExtglob(value);
+    while(match){
+        depth++;
+        value = match.body.trim();
+        match = $24735b10edf6186b$var$parseRepeatedExtglob(value);
+    }
+    return depth;
+};
+const $24735b10edf6186b$var$analyzeRepeatedExtglob = (body, options)=>{
+    if (options.maxExtglobRecursion === false) return {
+        risky: false
+    };
+    const max = typeof options.maxExtglobRecursion === "number" ? options.maxExtglobRecursion : $emsfP.DEFAULT_MAX_EXTGLOB_RECURSION;
+    const branches = $24735b10edf6186b$var$splitTopLevel(body).map((branch)=>branch.trim());
+    if (branches.length > 1) {
+        if (branches.some((branch)=>branch === "") || branches.some((branch)=>/^[*?]+$/.test(branch)) || $24735b10edf6186b$var$hasRepeatedCharPrefixOverlap(branches)) return {
+            risky: true
+        };
+    }
+    // A repeated extglob is "risky" (prone to catastrophic backtracking) when a
+    // branch is itself a `*(...)` sequence, since that nests an unbounded quantifier
+    // inside the outer `+(...)`/`*(...)`. When *every* branch reduces to single
+    // characters we can emit one flat, ReDoS-safe character class that preserves the
+    // meaning of ALL branches (e.g. `+(*(a)|*(b))` -> `[ab]*`), rather than dropping
+    // every branch but the first.
+    const safeChars = [];
+    let sawStarSequence = false;
+    let combinable = true;
+    for (const branch of branches){
+        const chars = $24735b10edf6186b$var$getStarExtglobSequenceChars(branch);
+        if (chars) {
+            sawStarSequence = true;
+            safeChars.push(...chars);
+            continue;
+        }
+        const literal = $24735b10edf6186b$var$normalizeSimpleBranch(branch);
+        if (literal && literal.length === 1) {
+            safeChars.push(literal);
+            continue;
+        }
+        combinable = false;
+        if ($24735b10edf6186b$var$repeatedExtglobRecursion(branch) > max) return {
+            risky: true
+        };
+    }
+    if (sawStarSequence) return combinable ? {
+        risky: true,
+        safeOutput: $24735b10edf6186b$var$buildCharClassStar([
+            ...new Set(safeChars)
+        ])
+    } : {
+        risky: true
+    };
+    return {
+        risky: false
+    };
 };
 /**
  * Parse the given input string.
@@ -5494,6 +5748,8 @@ var $lqji5 = parcelRequire("lqji5");
         token.prev = prev;
         token.parens = state.parens;
         token.output = state.output;
+        token.startIndex = state.index;
+        token.tokensIndex = tokens.length;
         const output = (opts.capture ? "(" : "") + token.open;
         increment("parens");
         push({
@@ -5510,6 +5766,31 @@ var $lqji5 = parcelRequire("lqji5");
         extglobs.push(token);
     };
     const extglobClose = (token)=>{
+        const literal = input.slice(token.startIndex, state.index + 1);
+        const body = input.slice(token.startIndex + 2, state.index);
+        const analysis = $24735b10edf6186b$var$analyzeRepeatedExtglob(body, opts);
+        if ((token.type === "plus" || token.type === "star") && analysis.risky) {
+            const safeOutput = analysis.safeOutput ? (token.output ? "" : ONE_CHAR) + (opts.capture ? `(${analysis.safeOutput})` : analysis.safeOutput) : undefined;
+            const open = tokens[token.tokensIndex];
+            open.type = "text";
+            open.value = literal;
+            open.output = safeOutput || $lqji5.escapeRegex(literal);
+            for(let i = token.tokensIndex + 1; i < tokens.length; i++){
+                tokens[i].value = "";
+                tokens[i].output = "";
+                delete tokens[i].suffix;
+            }
+            state.output = token.output + open.output;
+            state.backtrack = true;
+            push({
+                type: "paren",
+                extglob: true,
+                value: value,
+                output: ""
+            });
+            decrement("parens");
+            return;
+        }
         let output = token.close + (opts.capture ? ")" : "");
         let rest;
         if (token.type === "negate") {
@@ -6031,6 +6312,10 @@ var $lqji5 = parcelRequire("lqji5");
                 rest = rest.slice(3);
                 consume("/**", 3);
             }
+            // A globstar followed only by balanced closing parens is at the logical end of patterns like
+            // `test(/utils/**)` and `test?(/utils/**)`. Treat it as EOS so the trailing `/**` can match its
+            // parent path, except in negated extglobs where that would change the exclusion semantics.
+            const isEnd = eos() || state.parens > 0 && rest === ")".repeat(state.parens) && !extglobs.some((extglob)=>extglob.type === "negate");
             if (prior.type === "bos" && eos()) {
                 prev.type = "globstar";
                 prev.value += value;
@@ -6040,7 +6325,7 @@ var $lqji5 = parcelRequire("lqji5");
                 consume(value);
                 continue;
             }
-            if (prior.type === "slash" && prior.prev.type !== "bos" && !afterStar && eos()) {
+            if (prior.type === "slash" && prior.prev.type !== "bos" && !afterStar && isEnd) {
                 state.output = state.output.slice(0, -(prior.output + prev.output).length);
                 prior.output = `(?:${prior.output}`;
                 prev.type = "globstar";
@@ -16578,7 +16863,6 @@ var $983f70f1027f6cfd$exports = {};
 /*eslint no-console: 0*/ /*eslint strict: ["error", "global"]*/ /* jshint ignore:start */ const $2ef5299e07961cfe$var$Constants = {
     MOUNT_DEVICE_NAME: "nativeFsAccess",
     ELECTRON_DEVICE_NAME: "electron",
-    TAURI_DEVICE_NAME: "tauri",
     TAURI_WS_DEVICE_NAME: "tauriWS",
     KIND_FILE: "file",
     KIND_DIRECTORY: "directory",
@@ -17139,23 +17423,6 @@ const $659ab4db13967c07$var$createDummyStatObject = function(path, isDir, device
     };
     return new $659ab4db13967c07$var$Stats(path, fileDetails, deviceName);
 };
-const $659ab4db13967c07$var$createFromTauriStat = function(vfsPath, stats) {
-    let type = $659ab4db13967c07$require$Constants.NODE_TYPE_DIRECTORY;
-    if (stats.isFile) type = $659ab4db13967c07$require$Constants.NODE_TYPE_FILE;
-    else if (stats.isSymlink) type = $659ab4db13967c07$require$Constants.NODE_TYPE_SYMBOLIC_LINK;
-    stats.permissions = stats.permissions || {};
-    let fileDetails = {
-        type: type,
-        size: stats.size,
-        mode: stats.mode || stats.permissions.mode,
-        readonly: stats.permissions.readonly,
-        ctime: stats.createdAtMs,
-        atime: stats.accessedAtMs,
-        mtime: stats.modifiedAtMs,
-        nlinks: stats.nlink
-    };
-    return new $659ab4db13967c07$var$Stats(vfsPath, fileDetails, `${$659ab4db13967c07$require$Constants.TAURI_DEVICE_NAME}_${stats.dev}`);
-};
 const $659ab4db13967c07$var$createFromNodeStat = function(vfsPath, stats, deviceNamePrefix) {
     let type = $659ab4db13967c07$require$Constants.NODE_TYPE_DIRECTORY;
     if (stats.isFile) type = $659ab4db13967c07$require$Constants.NODE_TYPE_FILE;
@@ -17374,7 +17641,6 @@ function $659ab4db13967c07$var$splitMetadataAndBuffer(concatenatedBuffer) {
 const $659ab4db13967c07$var$Utils = {
     createStatObject: $659ab4db13967c07$var$createStatObject,
     createDummyStatObject: $659ab4db13967c07$var$createDummyStatObject,
-    createFromTauriStat: $659ab4db13967c07$var$createFromTauriStat,
     createFromNodeStat: $659ab4db13967c07$var$createFromNodeStat,
     isTauriSubPath: $659ab4db13967c07$var$isTauriSubPath,
     isTauriPath: $659ab4db13967c07$var$isTauriPath,
@@ -17741,7 +18007,7 @@ $bd5c47de9e98f4fa$exports = {
 
 
 var $e3f139c5065f0041$require$NativeFS = $bd5c47de9e98f4fa$exports.NativeFS;
-var $d1f4f8cce920e9b9$exports = {};
+var $f1a90a4a391136ce$exports = {};
 /*
  * GNU AGPL-3.0 License
  *
@@ -17759,21 +18025,21 @@ var $d1f4f8cce920e9b9$exports = {};
  * with this program. If not, see https://opensource.org/licenses/AGPL-3.0.
  *
  */ // jshint ignore: start
-/*global __TAURI__, globalObject*/ /*eslint no-console: 0*/ /*eslint strict: ["error", "global"]*/ // Ensure globalObject is available in both browser and web worker contexts
+/*global globalObject*/ /*eslint no-console: 0*/ /*eslint strict: ["error", "global"]*/ // Ensure globalObject is available in both browser and web worker contexts
 
 var $kznHi = parcelRequire("kznHi");
-var $d1f4f8cce920e9b9$require$Buffer = $kznHi.Buffer;
+var $f1a90a4a391136ce$require$Buffer = $kznHi.Buffer;
 if (typeof globalObject === "undefined") {
     if (typeof window !== "undefined") window.globalObject = window;
     else if (typeof self !== "undefined") self.globalObject = self;
 }
 
-var $d1f4f8cce920e9b9$require$Constants = $2ef5299e07961cfe$exports.Constants;
+var $f1a90a4a391136ce$require$Constants = $2ef5299e07961cfe$exports.Constants;
 
-var $d1f4f8cce920e9b9$require$Errors = $ee841df9a5ce9c95$exports.Errors;
-var $d1f4f8cce920e9b9$require$ERR_CODES = $ee841df9a5ce9c95$exports.ERR_CODES;
+var $f1a90a4a391136ce$require$Errors = $ee841df9a5ce9c95$exports.Errors;
+var $f1a90a4a391136ce$require$ERR_CODES = $ee841df9a5ce9c95$exports.ERR_CODES;
 
-var $d1f4f8cce920e9b9$require$Utils = $659ab4db13967c07$exports.Utils;
+var $f1a90a4a391136ce$require$Utils = $659ab4db13967c07$exports.Utils;
 var $17476582ace0b2bc$exports = {};
 /*
  * GNU AGPL-3.0 License
@@ -18280,552 +18546,6 @@ $17476582ace0b2bc$exports = {
 };
 
 
-var $d1f4f8cce920e9b9$require$NodeTauriFS = $17476582ace0b2bc$exports.NodeTauriFS;
-const $d1f4f8cce920e9b9$var$IS_WINDOWS = navigator.userAgent.includes("Windows");
-let $d1f4f8cce920e9b9$var$preferNodeWs = false, $d1f4f8cce920e9b9$var$forceNodeWs = false;
-/**
- * Opens the Tauri file picker asynchronously with given options. If options aren't provided, defaults to picking a single file.
- * If the `defaultPath` option isn't provided, it will default to the user's document directory.
- *
- * @param {Object} [options] - Configuration options for the Tauri file picker.
- * @param {boolean} [options.directory=false] - Whether it is directory or file to be picked.
- * @param {boolean} [options.multiple=false] - Whether to allow picking multiple files.
- * @param {string} [options.defaultPath] - Default directory to open in the file picker. Defaults to document directory if not provided.
- * @param {string} [options.title] - The title of the dialog window.
- * @param {Array<{name: string, extensions: string[]}>} [options.filters] - Extension filters for the file dialog.
- *   filters: [{
- *     name: 'Image',
- *     extensions: ['png', 'jpeg']
- *   }]
- *
- * @returns {Promise<null|string|Array<string>>} A promise that resolves to null if user dismissed the dialogue, a string (selected filepath), or an array of strings (multiple selected filepaths).
- */ async function $d1f4f8cce920e9b9$var$openTauriFilePickerAsync(options) {
-    options = options || {
-        multiple: false
-    };
-    if (!options.defaultPath) options.defaultPath = await __TAURI__.path.documentDir();
-    return new Promise((resolve, reject)=>{
-        __TAURI__.dialog.open(options).then((filePaths)=>{
-            if (typeof filePaths === "string") resolve($d1f4f8cce920e9b9$require$Utils.getTauriVirtualPath(filePaths));
-            else if (Array.isArray(filePaths)) {
-                let virtualPaths = [];
-                for (let platformPath of filePaths)virtualPaths.push($d1f4f8cce920e9b9$require$Utils.getTauriVirtualPath(platformPath));
-                resolve(virtualPaths);
-            } else resolve(null);
-        }).catch(reject);
-    });
-}
-/**
- * Opens the Tauri file save dialogue asynchronously using the provided options.
- * If `defaultPath` option isn't provided, it defaults to the user's document directory.
- *
- * @async
- * @param {Object} [options] - Configuration options for the Tauri file save dialogue.
- * @param {string} [options.defaultPath] - Initial directory or file path. If it's a directory path, the dialog interface will change to that folder. If it's not an existing directory, the file name will be set to the dialog's file name input and the dialog will be set to the parent folder. If not provided, defaults to the user's document directory.
- * @param {string} [options.title] - The title of the dialog window.
- * @param {Array<{name: string, extensions: string[]}>} [options.filters] - Extension filters for the file dialog.
- *   filters: [{
- *     name: 'Image',
- *     extensions: ['png', 'jpeg']
- *   }]
- *
- * @returns {Promise<string|null>} A promise that resolves to the selected file path if a location was chosen, or null if the dialogue was cancelled.
- *
- * @example
- * openTauriFileSaveDialogueAsync({
- *     defaultPath: '/path/to/example.txt',
- *     filters: [{ name: 'Text Files', extensions: ['txt'] }]
- * }).then(savePath => {
- *     if (savePath) {
- *         console.log("File will be saved at:", savePath);
- *     } else {
- *         console.log("Save dialogue was cancelled");
- *     }
- * });
- */ async function $d1f4f8cce920e9b9$var$openTauriFileSaveDialogueAsync(options) {
-    options = options || {};
-    if (!options.defaultPath) options.defaultPath = await __TAURI__.path.documentDir();
-    return new Promise((resolve, reject)=>{
-        __TAURI__.dialog.save(options).then((filePath)=>{
-            if (typeof filePath === "string") resolve($d1f4f8cce920e9b9$require$Utils.getTauriVirtualPath(filePath));
-            else resolve(null);
-        }).catch(reject);
-    });
-}
-function $d1f4f8cce920e9b9$var$extractErrorNumber(str) {
-    const regex = /\(os error (\d+)\)/;
-    const match = str.match(regex);
-    if (match && match[1]) return match[1];
-    else return null;
-}
-function $d1f4f8cce920e9b9$var$mapOSTauriErrorMessage(tauriErrorMessage, path, userMessage = "") {
-    let errorNumber = $d1f4f8cce920e9b9$var$extractErrorNumber(tauriErrorMessage);
-    switch(errorNumber){
-        case "2":
-            return new $d1f4f8cce920e9b9$require$Errors.ENOENT(userMessage + ` No such File or Directory: ${path} ` + tauriErrorMessage, path);
-        case "3":
-            return new $d1f4f8cce920e9b9$require$Errors.ENOENT(userMessage + ` System cannot find the path specified: ${path} ` + tauriErrorMessage, path); // windows
-        case "17":
-            return new $d1f4f8cce920e9b9$require$Errors.EEXIST(userMessage + ` File exists: ${path} ` + tauriErrorMessage, path);
-        case "183":
-            return new $d1f4f8cce920e9b9$require$Errors.EEXIST(userMessage + ` File exists: ${path} ` + tauriErrorMessage, path); // windows
-        case "39":
-            return new $d1f4f8cce920e9b9$require$Errors.ENOTEMPTY(userMessage + ` Directory not empty: ${path} ` + tauriErrorMessage, path);
-        case "20":
-            return new $d1f4f8cce920e9b9$require$Errors.ENOTDIR(userMessage + ` Not a Directory: ${path} ` + tauriErrorMessage, path);
-        case "13":
-            return new $d1f4f8cce920e9b9$require$Errors.EACCES(userMessage + ` Permission denied: ${path} ` + tauriErrorMessage, path);
-        case "21":
-            return new $d1f4f8cce920e9b9$require$Errors.EISDIR(userMessage + ` Is a directory: ${path} ` + tauriErrorMessage, path);
-        case "9":
-            return new $d1f4f8cce920e9b9$require$Errors.EBADF(userMessage + ` Bad file number: ${path} ` + tauriErrorMessage, path);
-        case "30":
-            return new $d1f4f8cce920e9b9$require$Errors.EROFS(userMessage + ` Read-only file system: ${path} ` + tauriErrorMessage, path);
-        case "28":
-            return new $d1f4f8cce920e9b9$require$Errors.ENOSPC(userMessage + ` No space left on device: ${path} ` + tauriErrorMessage, path);
-        case "16":
-            return new $d1f4f8cce920e9b9$require$Errors.EBUSY(userMessage + ` Device or resource busy: ${path} ` + tauriErrorMessage, path);
-        case "22":
-            return new $d1f4f8cce920e9b9$require$Errors.EINVAL(userMessage + ` Invalid argument: ${path} ` + tauriErrorMessage, path);
-        default:
-            return new $d1f4f8cce920e9b9$require$Errors.EIO(userMessage + ` IO error on path: ${path} ` + tauriErrorMessage, path);
-    }
-}
-async function $d1f4f8cce920e9b9$var$_getTauriStat(vfsPath) {
-    let stats = await globalObject.__TAURI__.invoke("plugin:fs-extra|metadata", {
-        path: globalObject.fs.getTauriPlatformPath(vfsPath)
-    });
-    return $d1f4f8cce920e9b9$require$Utils.createFromTauriStat(vfsPath, stats);
-}
-function $d1f4f8cce920e9b9$var$_readDirHelper(entries, path, options, callback, useDummyStats) {
-    let children = [];
-    for (const entry of entries){
-        if (!options.withFileTypes) children.push(entry.name);
-        else if (useDummyStats) children.push($d1f4f8cce920e9b9$require$Utils.createDummyStatObject(`${path}/${entry.name}`, true, $d1f4f8cce920e9b9$require$Constants.TAURI_DEVICE_NAME));
-        else children.push($d1f4f8cce920e9b9$var$_getTauriStat(`${path}/${entry.name}`));
-    }
-    if (!options.withFileTypes || useDummyStats) callback(null, children);
-    else Promise.all(children).then((results)=>{
-        callback(null, results);
-    }).catch((err)=>{
-        callback($d1f4f8cce920e9b9$var$mapOSTauriErrorMessage(err, path, "Failed to read directory: "));
-    });
-}
-/**
- * Reads the contents of a directory. This method will list all the entries of a directory
- * as an array of strings(filenames , directory names, or symbolic link names).
- * If the `withFileTypes` option is set to `true`, it will return file stat objects array instead of strings.
- *
- * @param {string} path - The path to the directory that needs to be read.
- * @param {Object} [options] - Options for reading the directory.
- * @param {boolean} [options.withFileTypes=false] - Set to `true` to return stats of each content file/dir. Defaults to `false`.
- * @param {function} callback - A callback function to execute once the directory is read.
- *                              This function gets two arguments: (err, entries).
- *                              `err` will be set if an error occurred during reading. `entries` is an array of file names or fs stat objects.
- *
- * @example
- * // Using withFileTypes option
- * fs.readdir("/tauri/some/path", { withFileTypes: true }, function(err, entries) {
- *   if (err) throw err;
- *   console.log(entries); // Outputs file stats
- * });
- *
- * @example
- * // Without specifying withFileTypes option
- * fs.readdir("/tauri/some/path", function(err, entries) {
- *   if (err) throw err;
- *   console.log(entries); // Outputs an array of file/dir names
- * });
- *
- * @returns {void}
- */ function $d1f4f8cce920e9b9$var$readdir(path, options, callback) {
-    path = globalObject.path.normalize(path);
-    if (typeof options === "function") {
-        callback = options;
-        options = {};
-    }
-    if (!globalObject.__TAURI__ || $d1f4f8cce920e9b9$var$forceNodeWs || $d1f4f8cce920e9b9$var$preferNodeWs && $d1f4f8cce920e9b9$require$NodeTauriFS.isNodeWSReady()) return $d1f4f8cce920e9b9$require$NodeTauriFS.readdir(path, options, callback);
-    if ($d1f4f8cce920e9b9$var$IS_WINDOWS && path === $d1f4f8cce920e9b9$require$Constants.TAURI_ROOT) {
-        globalObject.__TAURI__.invoke("_get_windows_drives").then((drives)=>{
-            let entries = [];
-            for (let drive of drives)entries.push({
-                name: drive
-            });
-            $d1f4f8cce920e9b9$var$_readDirHelper(entries, path, options, callback, true);
-        }).catch((err)=>{
-            callback($d1f4f8cce920e9b9$var$mapOSTauriErrorMessage(err, path, "Failed to get drives: "));
-        });
-        return;
-    }
-    let platformPath = $d1f4f8cce920e9b9$require$Utils.getTauriPlatformPath(path);
-    __TAURI__.fs.readDir(platformPath).then((entries)=>{
-        $d1f4f8cce920e9b9$var$_readDirHelper(entries, path, options, callback);
-    }).catch((err)=>{
-        callback($d1f4f8cce920e9b9$var$mapOSTauriErrorMessage(err, path, "Failed to read directory: "));
-    });
-}
-/**
- * Creates a directory with optional mode and recursion(create all intermediate directories if those don't exist).
- *
- * @param {string} path - The path where the directory should be created.
- * @param {(number)} [mode=0o777] - The directory permissions. Defaults to `0o777` if not provided.
- * @param {(boolean)} [recursive=false] - Whether to create directories recursively. Defaults to `false` if not provided.
- * @param {function} [callback] - Callback to execute once directory creation is done. Called with an error as the first argument on failure, and null on success.
- *
- * @example
- * // Create directory without recursion and with default mode, and a callback.
- * fs.mkdirs("/tauri/some/path", callback);
- *
- * // Create directory with specified mode, without recursion, and a callback.
- * fs.mkdirs("/tauri/some/path", 0o755, callback);
- *
- * // Create directory with specified mode, with recursion, and a callback.
- * fs.mkdirs("/tauri/some/path", 0o755, true, callback);
- *
- * // Create directory without recursion, without mode, and without a callback.
- * fs.mkdirs("/tauri/some/path");
- *
- * @returns {void}
- */ function $d1f4f8cce920e9b9$var$mkdirs(path, mode, recursive, callback) {
-    // Determine if 'mode' is provided
-    if (typeof mode !== "number") {
-        callback = recursive;
-        recursive = mode;
-        mode = 511; // Default mode (or any other default you'd like to set)
-    }
-    // Determine if 'recursive' is provided
-    if (typeof recursive !== "boolean") {
-        callback = recursive;
-        recursive = false;
-    }
-    // Determine if 'callback' is provided
-    if (typeof callback !== "function") callback = function() {
-    // Do Nothing
-    };
-    if (!globalObject.__TAURI__ || $d1f4f8cce920e9b9$var$forceNodeWs || $d1f4f8cce920e9b9$var$preferNodeWs && $d1f4f8cce920e9b9$require$NodeTauriFS.isNodeWSReady()) {
-        $d1f4f8cce920e9b9$require$NodeTauriFS.mkdirs(path, mode, recursive, callback);
-        return;
-    }
-    let platformPath = $d1f4f8cce920e9b9$require$Utils.getTauriPlatformPath(path);
-    __TAURI__.fs.createDir(platformPath, {
-        recursive: recursive
-    }).then(()=>{
-        callback(null);
-    }).catch((err)=>{
-        callback($d1f4f8cce920e9b9$var$mapOSTauriErrorMessage(err, path, "Failed to create directory: "));
-    });
-}
-/**
- * Retrieves the status of a file or directory. The result will be an object with detailed information.
- * The provided callback function will be called with either an error (as the first argument) or the stat object (as the second argument).
- *
- * @param {string} path - The path to the file or directory to retrieve the status for.
- * @param {function} callback - The callback function that is executed when the operation is complete.
- *                              The callback function will receive two arguments:
- *                              1. An error object if an error occurred, otherwise null.
- *                              2. The stat object containing the details about the file or directory.
- *
- * The stat object has the following properties:
- * - 'name' : The base name of the file or directory.
- * - 'isFile()', 'isDirectory()' and 'isSymbolicLink()'- functions that does what its name suggests.
- * - 'type': Indicates the type of the node, which can be a string indicating directory, file, or symbolic link.
- *           Prefer above `isFile()` type check over this.
- * - `size`: The size of the file in bytes.
- * - `mode`: The file's mode. It's an integer that represents the file's permission mode.
- * - `readonly`: A boolean indicating if the file is read-only.
- * - `ctime`: The time the file was created, in milliseconds since the POSIX Epoch.
- * - `atime`: The time the file was last accessed, in milliseconds since the POSIX Epoch.
- * - `mtime`: The time the file was last modified, in milliseconds since the POSIX Epoch.
- * - `nlinks`: The number of hard links.
- *
- * @example
- * fs.stat("/tauri/some/path", function(err, statObj) {
- *   if (err) throw err;
- *   console.log(statObj);
- * });
- *
- * @returns {void}
- */ function $d1f4f8cce920e9b9$var$stat(path, callback, options = {}) {
-    path = globalObject.path.normalize(path);
-    if (!globalObject.__TAURI__ || $d1f4f8cce920e9b9$var$forceNodeWs || $d1f4f8cce920e9b9$var$preferNodeWs && $d1f4f8cce920e9b9$require$NodeTauriFS.isNodeWSReady()) return $d1f4f8cce920e9b9$require$NodeTauriFS.stat(path, callback, options);
-    $d1f4f8cce920e9b9$var$_getTauriStat(path).then((stat)=>{
-        callback(null, stat);
-    }).catch((err)=>{
-        callback($d1f4f8cce920e9b9$var$mapOSTauriErrorMessage(err, path, "Failed to get stat"));
-    });
-}
-function $d1f4f8cce920e9b9$var$unlink(path, callback) {
-    path = globalObject.path.normalize(path);
-    if (!globalObject.__TAURI__ || $d1f4f8cce920e9b9$var$forceNodeWs || $d1f4f8cce920e9b9$var$preferNodeWs && $d1f4f8cce920e9b9$require$NodeTauriFS.isNodeWSReady()) return $d1f4f8cce920e9b9$require$NodeTauriFS.unlink(path, callback);
-    function errCallback(err) {
-        callback($d1f4f8cce920e9b9$var$mapOSTauriErrorMessage(err, path, "Failed to unlink"));
-    }
-    $d1f4f8cce920e9b9$var$_getTauriStat(path).then((stat)=>{
-        let platformPath = $d1f4f8cce920e9b9$require$Utils.getTauriPlatformPath(path);
-        if (stat.isDirectory()) __TAURI__.fs.removeDir(platformPath, {
-            recursive: true
-        }).then(()=>{
-            callback(null);
-        }).catch(errCallback);
-        else __TAURI__.fs.removeFile(platformPath).then(()=>{
-            callback(null);
-        }).catch(errCallback);
-    }).catch(errCallback);
-}
-function $d1f4f8cce920e9b9$var$rename(oldPath, newPath, callback) {
-    oldPath = globalObject.path.normalize(oldPath);
-    newPath = globalObject.path.normalize(newPath);
-    if (!globalObject.__TAURI__ || $d1f4f8cce920e9b9$var$forceNodeWs || $d1f4f8cce920e9b9$var$preferNodeWs && $d1f4f8cce920e9b9$require$NodeTauriFS.isNodeWSReady()) {
-        $d1f4f8cce920e9b9$require$NodeTauriFS.rename(oldPath, newPath, callback);
-        return;
-    }
-    const oldPlatformPath = $d1f4f8cce920e9b9$require$Utils.getTauriPlatformPath(oldPath);
-    const newPlatformPath = $d1f4f8cce920e9b9$require$Utils.getTauriPlatformPath(newPath);
-    __TAURI__.invoke("_rename_path", {
-        oldPath: oldPlatformPath,
-        newPath: newPlatformPath
-    }).then(()=>{
-        callback(null);
-    }).catch((err)=>{
-        callback($d1f4f8cce920e9b9$var$mapOSTauriErrorMessage(err, oldPath, `Failed to rename ${oldPath} to ${newPath}`));
-    });
-}
-/**
- *
- * @param contents {ArrayBuffer}
- * @param encoding {string}
- * @param callback {function}
- * @param path {string}
- * @private
- */ function $d1f4f8cce920e9b9$var$_processContents(contents, encoding, callback, path) {
-    try {
-        let arrayBuffer = contents;
-        if (contents.buffer instanceof ArrayBuffer) arrayBuffer = contents.buffer;
-        if (encoding === $d1f4f8cce920e9b9$require$Constants.BYTE_ARRAY_ENCODING) {
-            callback(null, arrayBuffer, encoding);
-            return;
-        } else if (encoding === $d1f4f8cce920e9b9$require$Constants.BINARY_ENCODING) {
-            const contentBuffer = $d1f4f8cce920e9b9$require$Buffer.from(arrayBuffer);
-            callback(null, contentBuffer, encoding);
-            return;
-        }
-        let decodedString = $d1f4f8cce920e9b9$require$Utils.getDecodedString(arrayBuffer, encoding);
-        callback(null, decodedString, encoding);
-    } catch (e) {
-        if ($d1f4f8cce920e9b9$require$ERR_CODES.ERROR_CODES[e.code]) callback(e);
-        else callback(new $d1f4f8cce920e9b9$require$Errors.EIO(`IO error while processing data read from file on path: ${path}`, path));
-    }
-}
-/**
- * Reads the contents of a file.
- *
- * @param {string} path - The path of the file to read.
- * @param {Object|string} [options] - An object with encoding and flag options or a string representing the encoding.
- *   - If a string is provided, it specifies the encoding. Default is `'binary'` which returns a `'Buffer'`. To return a
- *     `UTF8` string use `utf8`. Get list of all supported encodings from `'fs.SUPPORTED_ENCODINGS'`.
- *      If reading binary files from within `/tauri/` or fsAccess(`/mnt/`) paths, then instead of `'binary'` encoding,
- *      prefer `'fs.BYTE_ARRAY_ENCODING'` for improved binary read performance. This will instead return an `ArrayBuffer`
- *      that is native to the browser environment instead of the 'Buffer' polyfill that we use.
- *   - If an object is provided, it can have the following properties:
- *     - `encoding` (string): The encoding type. Default is `'binary'`. Get list of supported encodings from `'fs.SUPPORTED_ENCODINGS'`.
- *     - `flag` (string): The file system flag. Default is `'r'`.
- * @param {function} callback - The callback function to execute when the file read operation is complete.
- *   - The callback is passed two arguments:
- *     1. An error object or null if no error occurred.
- *     2. The data read from the file (type depends on the encoding option).
- *
- * @example
- * fs.readFile("/path/to/file", { encoding: 'utf8' }, function(err, data) {
- *   if (err) throw err;
- *   console.log(data);
- * });
- * // OR
- * fs.readFile("/path/to/file", 'utf8', function(err, data) {
- *   if (err) throw err;
- *   console.log(data);
- * });
- *
- * @returns {void}
- */ function $d1f4f8cce920e9b9$var$readFile(path, options, callback) {
-    try {
-        path = globalObject.path.normalize(path);
-        callback = arguments[arguments.length - 1];
-        options = $d1f4f8cce920e9b9$require$Utils.validateFileOptions(options, $d1f4f8cce920e9b9$require$Constants.BINARY_ENCODING, "r");
-        if (!globalObject.__TAURI__ || $d1f4f8cce920e9b9$var$forceNodeWs || $d1f4f8cce920e9b9$var$preferNodeWs && $d1f4f8cce920e9b9$require$NodeTauriFS.isNodeWSReady()) {
-            $d1f4f8cce920e9b9$require$NodeTauriFS.readBinaryFile(path).then((contents)=>{
-                // contents is Array buffer, can be undefined if empty file
-                contents = contents || new ArrayBuffer(0);
-                $d1f4f8cce920e9b9$var$_processContents(contents, options.encoding, callback, path);
-            }).catch(callback);
-            return;
-        }
-        const platformPath = $d1f4f8cce920e9b9$require$Utils.getTauriPlatformPath(path);
-        __TAURI__.fs.readBinaryFile(platformPath).then((contents)=>{
-            // contents is Array buffer, can be undefined if empty file
-            contents = contents || new ArrayBuffer(0);
-            $d1f4f8cce920e9b9$var$_processContents(contents, options.encoding, callback, path);
-        }).catch((err)=>{
-            callback($d1f4f8cce920e9b9$var$mapOSTauriErrorMessage(err, path, `Failed to read File at path ${path}`));
-        });
-    } catch (e) {
-        if ($d1f4f8cce920e9b9$require$ERR_CODES.ERROR_CODES[e.code]) callback(e);
-        else callback(new $d1f4f8cce920e9b9$require$Errors.EIO(`IO error while processing data read from file on path: ${path}`, path));
-    }
-}
-/**
- * Writes data to a file, replacing the file if it already exists.
- *
- * @param {string} path - The path of the file where data should be written.
- * @param {ArrayBuffer|Buffer|string|number} data - The data to write. This can be an ArrayBuffer, Buffer, string, or number.
- * @param {Object|string} [options] - An object with encoding and flag options or a string representing the encoding.
- *   - If a string is provided, it specifies the encoding. Default is `'binary'` which writes the buffer as is.
- *      Get list of all supported encodings from `'fs.SUPPORTED_ENCODINGS'`.
- *      If writing binary files from within `/tauri/` or fsAccess(`/mnt/`) paths, then instead of `'binary'` encoding,
- *      prefer `'fs.BYTE_ARRAY_ENCODING'` and `ArrayBuffer` data.
- *   - If provided as an `object`, it can have the following keys:
- *     - `encoding` (string): The type of encoding. Default is `'binary'`.
- *     - `flag` (string): The file system flag. Default is `'w'`.
- *     - `mode`- The permissions. Defaults to `0o666` if not provided.
- * @param {function} callback - The callback function to execute once the file write operation concludes.
- *   - The callback receives one argument:
- *     1. An error object (or null if there were no errors).
- *
- * @example
- * fs.writeFile("/path/to/file", "Hello World", { encoding: 'utf8' }, function(err) {
- *   if (err) throw err;
- *   console.log("File written successfully!");
- * });
- * // or
- * fs.writeFile("/path/to/file", "Hello World", 'utf8', function(err) {
- *   if (err) throw err;
- *   console.log("File written successfully!");
- * });
- * @returns {void}
- */ function $d1f4f8cce920e9b9$var$writeFile(path, data, options, callback) {
-    try {
-        path = globalObject.path.normalize(path);
-        callback = arguments[arguments.length - 1];
-        options = $d1f4f8cce920e9b9$require$Utils.validateFileOptions(options, $d1f4f8cce920e9b9$require$Constants.BINARY_ENCODING, "w");
-        let arrayBuffer;
-        if (data instanceof ArrayBuffer) arrayBuffer = data;
-        else if ($d1f4f8cce920e9b9$require$Buffer.isBuffer(data)) arrayBuffer = $d1f4f8cce920e9b9$require$Utils.toArrayBuffer(data);
-        else {
-            if (typeof data === "number") data = "" + data;
-            data = data || ""; // this should be after number check as if data = 0, things break
-            if (typeof data !== "string") data = data.toString();
-            arrayBuffer = $d1f4f8cce920e9b9$require$Utils.getEncodedArrayBuffer(data, options.encoding);
-        }
-        if (!globalObject.__TAURI__ || $d1f4f8cce920e9b9$var$forceNodeWs || $d1f4f8cce920e9b9$var$preferNodeWs && $d1f4f8cce920e9b9$require$NodeTauriFS.isNodeWSReady()) {
-            $d1f4f8cce920e9b9$require$NodeTauriFS.writeBinaryFile(path, options.mode || 438, options.flag, arrayBuffer).then(()=>{
-                callback(null);
-            }).catch(callback);
-            return;
-        }
-        const platformPath = $d1f4f8cce920e9b9$require$Utils.getTauriPlatformPath(path);
-        __TAURI__.fs.writeBinaryFile(platformPath, arrayBuffer).then(()=>{
-            callback(null);
-        }).catch((err)=>{
-            callback($d1f4f8cce920e9b9$var$mapOSTauriErrorMessage(err, path, `Failed to write File at path ${path}`));
-        });
-    } catch (e) {
-        if ($d1f4f8cce920e9b9$require$ERR_CODES.ERROR_CODES[e.code]) callback(e);
-        else callback(new $d1f4f8cce920e9b9$require$Errors.EIO(`IO error while processing data write from file on path: ${path}`, path));
-    }
-}
-/**
- * Forces the usage of the Node WebSocket endpoint.
- * Throws an error if the Node WebSocket endpoint is not set.
- *
- * @param {boolean} use - If `true`, forces the use of the Node WebSocket endpoint.
- * @throws {Error} Throws an error if the Node WebSocket endpoint has not been set.
- */ function $d1f4f8cce920e9b9$var$forceUseNodeWSEndpoint(use) {
-    if (!$d1f4f8cce920e9b9$require$NodeTauriFS.getNodeWSEndpoint()) throw new Error("Please call fs.setNodeWSEndpoint('ws://your server') before calling this function.");
-    $d1f4f8cce920e9b9$var$forceNodeWs = use;
-}
-/**
- * Sets the preference to use the Node WebSocket endpoint if available.
- * Throws an error if the Node WebSocket endpoint is not set.
- * If a Node connection is not available, it falls back to Tauri.
- * To always force the library to use the Node WebSocket endpoint for all FS APIs, use `forceUseNodeWSEndpoint`.
- *
- * @param {boolean} use - If `true`, prefers the use of the Node WebSocket endpoint.
- * @throws {Error} Throws an error if the Node WebSocket endpoint has not been set.
- */ function $d1f4f8cce920e9b9$var$preferNodeWSEndpoint(use) {
-    if (!$d1f4f8cce920e9b9$require$NodeTauriFS.getNodeWSEndpoint()) throw new Error("Please call fs.setNodeWSEndpoint('ws://your server') before calling this function.");
-    $d1f4f8cce920e9b9$var$preferNodeWs = use;
-}
-function $d1f4f8cce920e9b9$var$canCopy() {
-    // we can only copy if node tari fs is ready as tauri doesn't have folder copy apis.
-    return $d1f4f8cce920e9b9$require$NodeTauriFS.isNodeWSReady();
-}
-async function $d1f4f8cce920e9b9$var$copy(src, dst, callback) {
-    if (!$d1f4f8cce920e9b9$var$canCopy()) {
-        callback(new $d1f4f8cce920e9b9$require$Errors.EIO(`IO error while copying: ${src} to ${dst}, node not ready.`, src));
-        return;
-    }
-    src = globalObject.path.normalize(src);
-    dst = globalObject.path.normalize(dst);
-    return $d1f4f8cce920e9b9$require$NodeTauriFS.copy(src, dst, callback);
-}
-const $d1f4f8cce920e9b9$var$TauriFS = {
-    isTauriPath: $d1f4f8cce920e9b9$require$Utils.isTauriPath,
-    isTauriSubPath: $d1f4f8cce920e9b9$require$Utils.isTauriSubPath,
-    getTauriPlatformPath: $d1f4f8cce920e9b9$require$Utils.getTauriPlatformPath,
-    getTauriVirtualPath: $d1f4f8cce920e9b9$require$Utils.getTauriVirtualPath,
-    openTauriFilePickerAsync: $d1f4f8cce920e9b9$var$openTauriFilePickerAsync,
-    openTauriFileSaveDialogueAsync: $d1f4f8cce920e9b9$var$openTauriFileSaveDialogueAsync,
-    forceUseNodeWSEndpoint: $d1f4f8cce920e9b9$var$forceUseNodeWSEndpoint,
-    preferNodeWSEndpoint: $d1f4f8cce920e9b9$var$preferNodeWSEndpoint,
-    stat: $d1f4f8cce920e9b9$var$stat,
-    readdir: $d1f4f8cce920e9b9$var$readdir,
-    mkdirs: $d1f4f8cce920e9b9$var$mkdirs,
-    rename: $d1f4f8cce920e9b9$var$rename,
-    unlink: $d1f4f8cce920e9b9$var$unlink,
-    readFile: $d1f4f8cce920e9b9$var$readFile,
-    writeFile: $d1f4f8cce920e9b9$var$writeFile,
-    copy: $d1f4f8cce920e9b9$var$copy,
-    canCopy: $d1f4f8cce920e9b9$var$canCopy
-};
-$d1f4f8cce920e9b9$exports = {
-    TauriFS: $d1f4f8cce920e9b9$var$TauriFS
-};
-
-
-var $e3f139c5065f0041$require$TauriFS = $d1f4f8cce920e9b9$exports.TauriFS;
-var $f1a90a4a391136ce$exports = {};
-/*
- * GNU AGPL-3.0 License
- *
- * Copyright (c) 2021 - present core.ai . All rights reserved.
- *
- * This program is free software: you can redistribute it and/or modify it under
- * the terms of the GNU Affero General Public License as published by the Free
- * Software Foundation, either version 3 of the License, or (at your option) any later version.
- *
- * This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
- * without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See the GNU Affero General Public License for more details.
- *
- * You should have received a copy of the GNU Affero General Public License along
- * with this program. If not, see https://opensource.org/licenses/AGPL-3.0.
- *
- */ // jshint ignore: start
-/*global globalObject*/ /*eslint no-console: 0*/ /*eslint strict: ["error", "global"]*/ // Ensure globalObject is available in both browser and web worker contexts
-
-var $kznHi = parcelRequire("kznHi");
-var $f1a90a4a391136ce$require$Buffer = $kznHi.Buffer;
-if (typeof globalObject === "undefined") {
-    if (typeof window !== "undefined") window.globalObject = window;
-    else if (typeof self !== "undefined") self.globalObject = self;
-}
-
-var $f1a90a4a391136ce$require$Constants = $2ef5299e07961cfe$exports.Constants;
-
-var $f1a90a4a391136ce$require$Errors = $ee841df9a5ce9c95$exports.Errors;
-var $f1a90a4a391136ce$require$ERR_CODES = $ee841df9a5ce9c95$exports.ERR_CODES;
-
-var $f1a90a4a391136ce$require$Utils = $659ab4db13967c07$exports.Utils;
-
 var $f1a90a4a391136ce$require$NodeTauriFS = $17476582ace0b2bc$exports.NodeTauriFS;
 const $f1a90a4a391136ce$var$IS_WINDOWS = navigator.userAgent.includes("Windows");
 const $f1a90a4a391136ce$var$IS_MACOS = navigator.userAgent.includes("Macintosh") || navigator.userAgent.includes("Mac OS");
@@ -18895,6 +18615,7 @@ let $f1a90a4a391136ce$var$preferNodeWs = false, $f1a90a4a391136ce$var$forceNodeW
  * @returns {Promise<null|string|Array<string>>} A promise that resolves to null if user dismissed,
  *          a string (selected filepath), or an array of strings (multiple selected filepaths).
  */ async function $f1a90a4a391136ce$var$openElectronFilePickerAsync(options) {
+    if (!globalObject.__ELECTRON__ || !globalObject.electronFSAPI) throw new $f1a90a4a391136ce$require$Errors.ENOSYS("File picker is only available in the electron main window.");
     options = options || {
         multiple: false
     };
@@ -18927,6 +18648,7 @@ let $f1a90a4a391136ce$var$preferNodeWs = false, $f1a90a4a391136ce$var$forceNodeW
  *
  * @returns {Promise<string|null>} A promise that resolves to the selected file path or null.
  */ async function $f1a90a4a391136ce$var$openElectronFileSaveDialogueAsync(options) {
+    if (!globalObject.__ELECTRON__ || !globalObject.electronFSAPI) throw new $f1a90a4a391136ce$require$Errors.ENOSYS("File save dialogue is only available in the electron main window.");
     options = options || {};
     if (!options.defaultPath) options.defaultPath = await globalObject.electronFSAPI.documentDir();
     const dialogOptions = {
@@ -19394,18 +19116,32 @@ const $a3d6107d2fcf3806$var$cleanRangeBackSlash = (slashes)=>{
 //      you could use option `mark: true` with `glob`
 // '`foo/`' should not continue with the '`..`'
 const $a3d6107d2fcf3806$var$REPLACERS = [
+    [
+        // remove BOM
+        // TODO:
+        // Other similar zero-width characters?
+        /^\uFEFF/,
+        ()=>$a3d6107d2fcf3806$var$EMPTY
+    ],
     // > Trailing spaces are ignored unless they are quoted with backslash ("\")
     [
         // (a\ ) -> (a )
         // (a  ) -> (a)
+        // (a ) -> (a)
         // (a \ ) -> (a  )
-        /\\?\s+$/,
-        (match)=>match.indexOf("\\") === 0 ? $a3d6107d2fcf3806$var$SPACE : $a3d6107d2fcf3806$var$EMPTY
+        /((?:\\\\)*?)(\\?\s+)$/,
+        (_, m1, m2)=>m1 + (m2.indexOf("\\") === 0 ? $a3d6107d2fcf3806$var$SPACE : $a3d6107d2fcf3806$var$EMPTY)
     ],
     // replace (\ ) with ' '
+    // (\ ) -> ' '
+    // (\\ ) -> '\\ '
+    // (\\\ ) -> '\\ '
     [
-        /\\\s/g,
-        ()=>$a3d6107d2fcf3806$var$SPACE
+        /(\\+?)\s/g,
+        (_, m1)=>{
+            const { length: length } = m1;
+            return m1.slice(0, length - length % 2) + $a3d6107d2fcf3806$var$SPACE;
+        }
     ],
     // Escape metacharacters
     // which is written down by users but means special for regular expressions.
@@ -19547,7 +19283,7 @@ const $a3d6107d2fcf3806$var$regexCache = Object.create(null);
 const $a3d6107d2fcf3806$var$makeRegex = (pattern, ignoreCase)=>{
     let source = $a3d6107d2fcf3806$var$regexCache[pattern];
     if (!source) {
-        source = $a3d6107d2fcf3806$var$REPLACERS.reduce((prev, current)=>prev.replace(current[0], current[1].bind(pattern)), pattern);
+        source = $a3d6107d2fcf3806$var$REPLACERS.reduce((prev, [matcher, replacer])=>prev.replace(matcher, replacer.bind(pattern)), pattern);
         $a3d6107d2fcf3806$var$regexCache[pattern] = source;
     }
     return ignoreCase ? new RegExp(source, "i") : new RegExp(source);
@@ -19890,7 +19626,7 @@ var $b77f34d02b78ab8d$exports = {};
  *
  */ // jshint ignore: start
 /*global fs, globalObject*/ /*eslint no-console: 0*/ /*eslint strict: ["error", "global"]*/ 
-var $b77f34d02b78ab8d$require$TauriFS = $d1f4f8cce920e9b9$exports.TauriFS;
+var $b77f34d02b78ab8d$require$Utils = $659ab4db13967c07$exports.Utils;
 
 var $b77f34d02b78ab8d$require$Mounts = $d71a2f6bd42cb0cc$exports.Mounts;
 
@@ -19925,7 +19661,7 @@ function $b77f34d02b78ab8d$var$_readDir(path) {
 }
 function $b77f34d02b78ab8d$var$_copyFileContents(src, dst) {
     let encoding = $b77f34d02b78ab8d$require$Constants.BINARY_ENCODING; // this is the Filer default binary return object
-    if ($b77f34d02b78ab8d$require$TauriFS.isTauriSubPath(src) && $b77f34d02b78ab8d$require$TauriFS.isTauriSubPath(dst) || $b77f34d02b78ab8d$require$Mounts.isMountSubPath(src) && $b77f34d02b78ab8d$require$Mounts.isMountSubPath(dst)) encoding = $b77f34d02b78ab8d$require$Constants.BYTE_ARRAY_ENCODING; // this is the browser native encoding to make copying faster
+    if ($b77f34d02b78ab8d$require$Utils.isTauriSubPath(src) && $b77f34d02b78ab8d$require$Utils.isTauriSubPath(dst) || $b77f34d02b78ab8d$require$Mounts.isMountSubPath(src) && $b77f34d02b78ab8d$require$Mounts.isMountSubPath(dst)) encoding = $b77f34d02b78ab8d$require$Constants.BYTE_ARRAY_ENCODING; // this is the browser native encoding to make copying faster
     return new Promise((resolve, reject)=>{
         fs.readFile(src, encoding, (err, data)=>{
             if (err) reject(err);
@@ -20089,26 +19825,21 @@ const $e3f139c5065f0041$var$fileSystemLib = {
         return $e3f139c5065f0041$require$NativeFS.mountNativeFolder(...args);
     },
     openTauriFilePickerAsync: function(options) {
-        if (globalObject.__ELECTRON__) return $e3f139c5065f0041$require$ElectronFS.openElectronFilePickerAsync(options);
-        return $e3f139c5065f0041$require$TauriFS.openTauriFilePickerAsync(options);
+        return $e3f139c5065f0041$require$ElectronFS.openElectronFilePickerAsync(options);
     },
     openTauriFileSaveDialogueAsync: function(options) {
-        if (globalObject.__ELECTRON__) return $e3f139c5065f0041$require$ElectronFS.openElectronFileSaveDialogueAsync(options);
-        return $e3f139c5065f0041$require$TauriFS.openTauriFileSaveDialogueAsync(options);
+        return $e3f139c5065f0041$require$ElectronFS.openElectronFileSaveDialogueAsync(options);
     },
     getTauriPlatformPath: function(virtualPath) {
-        if ($e3f139c5065f0041$require$TauriFS.isTauriPath(virtualPath) || $e3f139c5065f0041$require$TauriFS.isTauriSubPath(virtualPath)) return $e3f139c5065f0041$require$TauriFS.getTauriPlatformPath(virtualPath);
+        if ($e3f139c5065f0041$require$ElectronFS.isTauriPath(virtualPath) || $e3f139c5065f0041$require$ElectronFS.isTauriSubPath(virtualPath)) return $e3f139c5065f0041$require$ElectronFS.getTauriPlatformPath(virtualPath);
         return null;
     },
     getTauriVirtualPath: function(platformPath) {
-        return $e3f139c5065f0041$require$TauriFS.getTauriVirtualPath(platformPath);
+        return $e3f139c5065f0041$require$ElectronFS.getTauriVirtualPath(platformPath);
     },
     readdir: function(...args) {
         let path = args[0];
-        if ($e3f139c5065f0041$require$TauriFS.isTauriPath(path) || $e3f139c5065f0041$require$TauriFS.isTauriSubPath(path)) {
-            if (globalObject.__ELECTRON__) return $e3f139c5065f0041$require$ElectronFS.readdir(...args);
-            return $e3f139c5065f0041$require$TauriFS.readdir(...args);
-        }
+        if ($e3f139c5065f0041$require$ElectronFS.isTauriPath(path) || $e3f139c5065f0041$require$ElectronFS.isTauriSubPath(path)) return $e3f139c5065f0041$require$ElectronFS.readdir(...args);
         if ($e3f139c5065f0041$require$Mounts.isMountPath(path) || $e3f139c5065f0041$require$Mounts.isMountSubPath(path)) return $e3f139c5065f0041$require$NativeFS.readdir(...args);
         return $e3f139c5065f0041$var$filerLib.fs.readdir(...args);
     },
@@ -20118,19 +19849,14 @@ const $e3f139c5065f0041$var$fileSystemLib = {
             let callback = args[$e3f139c5065f0041$var$_getFirstFunctionIndex(args)];
             return callback(new $e3f139c5065f0041$require$Errors.EINVAL(`Error Invalid path for stat: ${path}`));
         }
-        if ($e3f139c5065f0041$require$TauriFS.isTauriSubPath(path)) {
-            if (globalObject.__ELECTRON__) return $e3f139c5065f0041$require$ElectronFS.stat(...args);
-            return $e3f139c5065f0041$require$TauriFS.stat(...args);
-        }
+        if ($e3f139c5065f0041$require$ElectronFS.isTauriSubPath(path)) return $e3f139c5065f0041$require$ElectronFS.stat(...args);
         if ($e3f139c5065f0041$require$Mounts.isMountSubPath(path)) return $e3f139c5065f0041$require$NativeFS.stat(...args);
         return $e3f139c5065f0041$var$filerLib.fs.stat(...args);
     },
     readFile: function(...args) {
         let path = args[0];
-        if ($e3f139c5065f0041$require$TauriFS.isTauriSubPath(path)) {
-            if (globalObject.__ELECTRON__) return $e3f139c5065f0041$require$ElectronFS.readFile(...args);
-            return $e3f139c5065f0041$require$TauriFS.readFile(...args);
-        } else if ($e3f139c5065f0041$require$Mounts.isMountSubPath(path)) return $e3f139c5065f0041$require$NativeFS.readFile(...args);
+        if ($e3f139c5065f0041$require$ElectronFS.isTauriSubPath(path)) return $e3f139c5065f0041$require$ElectronFS.readFile(...args);
+        else if ($e3f139c5065f0041$require$Mounts.isMountSubPath(path)) return $e3f139c5065f0041$require$NativeFS.readFile(...args);
         return $e3f139c5065f0041$require$FilerFSModified.readFile(...args);
     },
     writeFile: function(...args) {
@@ -20149,10 +19875,7 @@ const $e3f139c5065f0041$var$fileSystemLib = {
             args.originalCallback = args[callbackIndex];
             args[callbackIndex] = callbackInterceptor;
         }
-        if ($e3f139c5065f0041$require$TauriFS.isTauriSubPath(path)) {
-            if (globalObject.__ELECTRON__) return $e3f139c5065f0041$require$ElectronFS.writeFile(...args);
-            return $e3f139c5065f0041$require$TauriFS.writeFile(...args);
-        }
+        if ($e3f139c5065f0041$require$ElectronFS.isTauriSubPath(path)) return $e3f139c5065f0041$require$ElectronFS.writeFile(...args);
         $e3f139c5065f0041$var$fileSystemLib.stat(path, (err)=>{
             if (err && err.code === $e3f139c5065f0041$require$ERR_CODES.ERROR_CODES.ENOENT) newFileCreated = true;
             if ($e3f139c5065f0041$require$Mounts.isMountSubPath(path)) return $e3f139c5065f0041$require$NativeFS.writeFile(...args);
@@ -20171,10 +19894,7 @@ const $e3f139c5065f0041$var$fileSystemLib = {
             args.originalCallback = args[callbackIndex];
             args[callbackIndex] = callbackInterceptor;
         }
-        if ($e3f139c5065f0041$require$TauriFS.isTauriSubPath(path)) {
-            if (globalObject.__ELECTRON__) return $e3f139c5065f0041$require$ElectronFS.mkdirs(...args);
-            return $e3f139c5065f0041$require$TauriFS.mkdirs(...args);
-        }
+        if ($e3f139c5065f0041$require$ElectronFS.isTauriSubPath(path)) return $e3f139c5065f0041$require$ElectronFS.mkdirs(...args);
         if ($e3f139c5065f0041$require$Mounts.isMountSubPath(path)) return $e3f139c5065f0041$require$NativeFS.mkdir(...args);
         return $e3f139c5065f0041$var$filerLib.fs.mkdir(...args);
     },
@@ -20182,11 +19902,11 @@ const $e3f139c5065f0041$var$fileSystemLib = {
         function callbackInterceptor(...args) {
             let err = args.length >= 1 ? args[0] : null;
             if (!err) {
-                if (!$e3f139c5065f0041$require$TauriFS.isTauriSubPath(oldPath) || !$e3f139c5065f0041$require$TauriFS.isTauriSubPath(newPath)) // we only need to manually handle watch events for non tauri paths as tauri watch is done at node
+                if (!$e3f139c5065f0041$require$ElectronFS.isTauriSubPath(oldPath) || !$e3f139c5065f0041$require$ElectronFS.isTauriSubPath(newPath)) // we only need to manually handle watch events for non tauri paths as tauri watch is done at node
                 $e3f139c5065f0041$var$fileSystemLib.stat(newPath, (err, stat)=>{
                     const isDir = !err && stat.isDirectory();
-                    if (!$e3f139c5065f0041$require$TauriFS.isTauriSubPath(oldPath)) $e3f139c5065f0041$require$FsWatch.reportUnlinkEvent(oldPath, isDir);
-                    if (!$e3f139c5065f0041$require$TauriFS.isTauriSubPath(newPath)) $e3f139c5065f0041$require$FsWatch.reportCreateEvent(newPath, isDir);
+                    if (!$e3f139c5065f0041$require$ElectronFS.isTauriSubPath(oldPath)) $e3f139c5065f0041$require$FsWatch.reportUnlinkEvent(oldPath, isDir);
+                    if (!$e3f139c5065f0041$require$ElectronFS.isTauriSubPath(newPath)) $e3f139c5065f0041$require$FsWatch.reportCreateEvent(newPath, isDir);
                 });
             }
             if (cb) cb(...args);
@@ -20198,17 +19918,15 @@ const $e3f139c5065f0041$var$fileSystemLib = {
         if ($e3f139c5065f0041$require$Mounts.isMountPath(oldPath) || $e3f139c5065f0041$require$Mounts.isMountPath(newPath)) {
             cb(new $e3f139c5065f0041$require$Errors.EPERM("Mount root directory cannot be renamed."));
             return;
-        } else if ($e3f139c5065f0041$require$TauriFS.isTauriPath(oldPath) || $e3f139c5065f0041$require$TauriFS.isTauriPath(newPath)) {
+        } else if ($e3f139c5065f0041$require$ElectronFS.isTauriPath(oldPath) || $e3f139c5065f0041$require$ElectronFS.isTauriPath(newPath)) {
             cb(new $e3f139c5065f0041$require$Errors.EPERM("Tauri root directory cannot be renamed."));
             return;
         }
         if (oldPath !== newPath && oldPath.toLowerCase() === newPath.toLowerCase()) {
             // in windows, we should be able to rename "a.txt" to "A.txt". Since windows is case-insensitive,
             // the below stat(A.txt) will return a stat for "a.txt" which is not what we want.
-            if ($e3f139c5065f0041$require$TauriFS.isTauriSubPath(oldPath) && $e3f139c5065f0041$require$TauriFS.isTauriSubPath(newPath)) {
-                if (globalObject.__ELECTRON__) return $e3f139c5065f0041$require$ElectronFS.rename(oldPath, newPath, callbackInterceptor);
-                return $e3f139c5065f0041$require$TauriFS.rename(oldPath, newPath, callbackInterceptor);
-            } else if ($e3f139c5065f0041$require$Mounts.isMountSubPath(oldPath) && $e3f139c5065f0041$require$Mounts.isMountSubPath(newPath)) return $e3f139c5065f0041$require$NativeFS.renameSameNameDiffCase(oldPath, newPath, callbackInterceptor);
+            if ($e3f139c5065f0041$require$ElectronFS.isTauriSubPath(oldPath) && $e3f139c5065f0041$require$ElectronFS.isTauriSubPath(newPath)) return $e3f139c5065f0041$require$ElectronFS.rename(oldPath, newPath, callbackInterceptor);
+            else if ($e3f139c5065f0041$require$Mounts.isMountSubPath(oldPath) && $e3f139c5065f0041$require$Mounts.isMountSubPath(newPath)) return $e3f139c5065f0041$require$NativeFS.renameSameNameDiffCase(oldPath, newPath, callbackInterceptor);
         }
         $e3f139c5065f0041$var$fileSystemLib.stat(newPath, (err)=>{
             if (!err) {
@@ -20216,10 +19934,8 @@ const $e3f139c5065f0041$var$fileSystemLib = {
                 cb(new $e3f139c5065f0041$require$Errors.EEXIST("Cannot rename, The destination path exists: " + newPath));
                 return;
             }
-            if ($e3f139c5065f0041$require$TauriFS.isTauriSubPath(oldPath) && $e3f139c5065f0041$require$TauriFS.isTauriSubPath(newPath)) {
-                if (globalObject.__ELECTRON__) return $e3f139c5065f0041$require$ElectronFS.rename(oldPath, newPath, callbackInterceptor);
-                return $e3f139c5065f0041$require$TauriFS.rename(oldPath, newPath, callbackInterceptor);
-            } else if ($e3f139c5065f0041$require$Mounts.isMountSubPath(oldPath) && $e3f139c5065f0041$require$Mounts.isMountSubPath(newPath)) return $e3f139c5065f0041$require$NativeFS.rename(oldPath, newPath, callbackInterceptor);
+            if ($e3f139c5065f0041$require$ElectronFS.isTauriSubPath(oldPath) && $e3f139c5065f0041$require$ElectronFS.isTauriSubPath(newPath)) return $e3f139c5065f0041$require$ElectronFS.rename(oldPath, newPath, callbackInterceptor);
+            else if ($e3f139c5065f0041$require$Mounts.isMountSubPath(oldPath) && $e3f139c5065f0041$require$Mounts.isMountSubPath(newPath)) return $e3f139c5065f0041$require$NativeFS.rename(oldPath, newPath, callbackInterceptor);
             return $e3f139c5065f0041$var$filerLib.fs.rename(oldPath, newPath, callbackInterceptor);
         });
     },
@@ -20230,13 +19946,10 @@ const $e3f139c5065f0041$var$fileSystemLib = {
             if (!err) $e3f139c5065f0041$require$FsWatch.reportUnlinkEvent(path, isDir);
             if (cb) cb(...args);
         }
-        if ($e3f139c5065f0041$require$Mounts.isMountPath(path) || $e3f139c5065f0041$require$TauriFS.isTauriPath(path)) {
+        if ($e3f139c5065f0041$require$Mounts.isMountPath(path) || $e3f139c5065f0041$require$ElectronFS.isTauriPath(path)) {
             callbackInterceptor(new $e3f139c5065f0041$require$Errors.EPERM("Mount root directory cannot be deleted."));
             return;
-        } else if ($e3f139c5065f0041$require$TauriFS.isTauriSubPath(path)) {
-            if (globalObject.__ELECTRON__) return $e3f139c5065f0041$require$ElectronFS.unlink(path, callbackInterceptor);
-            return $e3f139c5065f0041$require$TauriFS.unlink(path, callbackInterceptor);
-        }
+        } else if ($e3f139c5065f0041$require$ElectronFS.isTauriSubPath(path)) return $e3f139c5065f0041$require$ElectronFS.unlink(path, callbackInterceptor);
         $e3f139c5065f0041$var$fileSystemLib.stat(path, (err, stat)=>{
             isDir = !err && stat.isDirectory();
             // we do this to emit fs watch events for non-tauri path unlinks.
@@ -20266,24 +19979,21 @@ const $e3f139c5065f0041$var$fileSystemLib = {
         }
         // we have two implementation here even though the globalCopy fn is capable of copying anywhere. Native has its
         // own impl to prevent large number of file node io in fs access impl.
-        // Ideally we should have a tauri copy impl too, but to unblock main thread while copy, we need to
-        // spawn different threads in rust and write tauri handlers which is pretty complex atm. so instead we will
-        // fall back to global copy here and will use node Tauri web socket fs adapter as and when it becomes available.
+        // For native(/tauri/) paths, we copy with the node web socket fs adapter when it is available as it
+        // doesn't block the main thread. Else we fall back to global copy.
         if ($e3f139c5065f0041$require$Mounts.isMountSubPath(src) && $e3f139c5065f0041$require$Mounts.isMountSubPath(dst)) return $e3f139c5065f0041$require$NativeFS.copy(src, dst, callbackInterceptor);
-        else if ($e3f139c5065f0041$require$TauriFS.isTauriSubPath(src) && $e3f139c5065f0041$require$TauriFS.isTauriSubPath(dst)) {
-            if (globalObject.__ELECTRON__ && $e3f139c5065f0041$require$ElectronFS.canCopy()) return $e3f139c5065f0041$require$ElectronFS.copy(src, dst, callbackInterceptor);
-            if ($e3f139c5065f0041$require$TauriFS.canCopy()) return $e3f139c5065f0041$require$TauriFS.copy(src, dst, callbackInterceptor);
+        else if ($e3f139c5065f0041$require$ElectronFS.isTauriSubPath(src) && $e3f139c5065f0041$require$ElectronFS.isTauriSubPath(dst)) {
+            if ($e3f139c5065f0041$require$ElectronFS.canCopy()) return $e3f139c5065f0041$require$ElectronFS.copy(src, dst, callbackInterceptor);
             return $e3f139c5065f0041$require$globalCopy(src, dst, callbackInterceptor);
         } else return $e3f139c5065f0041$require$globalCopy(src, dst, callbackInterceptor);
     },
     showSaveDialog: function(options) {
-        if (globalObject.__ELECTRON__) return $e3f139c5065f0041$var$fileSystemLib.openElectronFileSaveDialogueAsync(options);
-        // Default to Tauri for native environments (including workers via WebSocket)
+        // The api name has `Tauri` for backward compatibility. This opens the electron save dialogue.
         return $e3f139c5065f0041$var$fileSystemLib.openTauriFileSaveDialogueAsync(options);
     },
     watchAsync: function(path, gitIgnorePaths = "") {
-        if ($e3f139c5065f0041$require$TauriFS.isTauriPath(path)) throw new $e3f139c5065f0041$require$Errors.EPERM("Cannot watch root directory!", path);
-        else if ($e3f139c5065f0041$require$TauriFS.isTauriSubPath(path)) return $e3f139c5065f0041$require$NodeTauriFS.watchAsync(path, gitIgnorePaths);
+        if ($e3f139c5065f0041$require$ElectronFS.isTauriPath(path)) throw new $e3f139c5065f0041$require$Errors.EPERM("Cannot watch root directory!", path);
+        else if ($e3f139c5065f0041$require$ElectronFS.isTauriSubPath(path)) return $e3f139c5065f0041$require$NodeTauriFS.watchAsync(path, gitIgnorePaths);
         return $e3f139c5065f0041$require$FsWatch.watchAsync(path, gitIgnorePaths);
     },
     unwatchAsync: function(eventEmitter) {
@@ -20310,10 +20020,8 @@ const $e3f139c5065f0041$var$fileSystemLib = {
         // Do Nothing
         };
         if (!recursive) $e3f139c5065f0041$var$fileSystemLib.mkdir(path, mode, callback);
-        else if ($e3f139c5065f0041$require$TauriFS.isTauriSubPath(path)) {
-            if (globalObject.__ELECTRON__) return $e3f139c5065f0041$require$ElectronFS.mkdirs(path, mode, true, callback);
-            return $e3f139c5065f0041$require$TauriFS.mkdirs(path, mode, true, callback);
-        } else $e3f139c5065f0041$var$_mkdir_p($e3f139c5065f0041$var$fileSystemLib, path, mode, callback);
+        else if ($e3f139c5065f0041$require$ElectronFS.isTauriSubPath(path)) return $e3f139c5065f0041$require$ElectronFS.mkdirs(path, mode, true, callback);
+        else $e3f139c5065f0041$var$_mkdir_p($e3f139c5065f0041$var$fileSystemLib, path, mode, callback);
     },
     testNodeWsEndpoint: function(wsEndPoint, echoData, echoBuffer) {
         return $e3f139c5065f0041$require$NodeTauriFS.testNodeWsEndpoint(wsEndPoint, echoData, echoBuffer);
@@ -20328,12 +20036,10 @@ const $e3f139c5065f0041$var$fileSystemLib = {
         return $e3f139c5065f0041$require$NodeTauriFS.getNodeWSEndpoint();
     },
     forceUseNodeWSEndpoint: function(use) {
-        if (globalObject.__ELECTRON__) return $e3f139c5065f0041$require$ElectronFS.forceUseNodeWSEndpoint(use);
-        return $e3f139c5065f0041$require$TauriFS.forceUseNodeWSEndpoint(use);
+        return $e3f139c5065f0041$require$ElectronFS.forceUseNodeWSEndpoint(use);
     },
     preferNodeWSEndpoint: function(use) {
-        if (globalObject.__ELECTRON__) return $e3f139c5065f0041$require$ElectronFS.preferNodeWSEndpoint(use);
-        return $e3f139c5065f0041$require$TauriFS.preferNodeWSEndpoint(use);
+        return $e3f139c5065f0041$require$ElectronFS.preferNodeWSEndpoint(use);
     },
     BYTE_ARRAY_ENCODING: $e3f139c5065f0041$require$Constants.BYTE_ARRAY_ENCODING,
     MOUNT_POINT_ROOT: $e3f139c5065f0041$require$Constants.MOUNT_POINT_ROOT,

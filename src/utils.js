@@ -118,27 +118,6 @@ const createDummyStatObject = function (path, isDir, deviceName) {
     return new Stats(path, fileDetails, deviceName);
 };
 
-const createFromTauriStat = function (vfsPath, stats) {
-    let type = Constants.NODE_TYPE_DIRECTORY;
-    if(stats.isFile){
-        type = Constants.NODE_TYPE_FILE;
-    } else if(stats.isSymlink){
-        type = Constants.NODE_TYPE_SYMBOLIC_LINK;
-    }
-    stats.permissions = stats.permissions || {};
-    let fileDetails = {
-        type: type,
-        size: stats.size,
-        mode: stats.mode || stats.permissions.mode,
-        readonly: stats.permissions.readonly,
-        ctime: stats.createdAtMs,
-        atime: stats.accessedAtMs,
-        mtime: stats.modifiedAtMs,
-        nlinks: stats.nlink
-    };
-    return new Stats(vfsPath, fileDetails, `${Constants.TAURI_DEVICE_NAME}_${stats.dev}`);
-};
-
 const createFromNodeStat = function (vfsPath, stats, deviceNamePrefix) {
     let type = Constants.NODE_TYPE_DIRECTORY;
     if(stats.isFile){
@@ -444,7 +423,6 @@ function isTauriPath(path) {
 const Utils = {
     createStatObject,
     createDummyStatObject,
-    createFromTauriStat,
     createFromNodeStat,
     isTauriSubPath,
     isTauriPath,
