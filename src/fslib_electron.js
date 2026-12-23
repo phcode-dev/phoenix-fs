@@ -97,6 +97,9 @@ function mapNodeErrorMessage(err, path, userMessage = '') {
  *          a string (selected filepath), or an array of strings (multiple selected filepaths).
  */
 async function openElectronFilePickerAsync(options) {
+    if (!globalObject.__ELECTRON__ || !globalObject.electronFSAPI) {
+        throw new Errors.ENOSYS('File picker is only available in the electron main window.');
+    }
     options = options || { multiple: false };
 
     if (!options.defaultPath) {
@@ -148,6 +151,9 @@ async function openElectronFilePickerAsync(options) {
  * @returns {Promise<string|null>} A promise that resolves to the selected file path or null.
  */
 async function openElectronFileSaveDialogueAsync(options) {
+    if (!globalObject.__ELECTRON__ || !globalObject.electronFSAPI) {
+        throw new Errors.ENOSYS('File save dialogue is only available in the electron main window.');
+    }
     options = options || {};
 
     if (!options.defaultPath) {

@@ -6,9 +6,7 @@ function _setupTests(testType) {
     let messageFromWorker = null;
 
     function consoleLogToShell(message) {
-        if (window.__TAURI__) {
-            return window.__TAURI__.invoke("console_log", {message});
-        } else if (window.electronAppAPI) {
+        if (window.electronAppAPI) {
             return window.electronAppAPI.consoleLog(message);
         }
     }
@@ -32,7 +30,7 @@ function _setupTests(testType) {
     }
 
     async function _requestWritePerm() {
-        if(window.__TAURI__ || window.__ELECTRON__ || testPath !== window.mountTestPath){
+        if(window.__ELECTRON__ || testPath !== window.mountTestPath){
             // fs access apis not tested in tauri/electron
             return;
         }
@@ -56,9 +54,7 @@ function _setupTests(testType) {
         case TEST_TYPE_TAURI_WS:
             await window.waitForTrue(()=>{return window.isNodeSetup;}, 10000);
             fs.forceUseNodeWSEndpoint(true);
-            if (window.__TAURI__) {
-                appDataDir = await window.__TAURI__.path.appLocalDataDir();
-            } else if (window.electronFSAPI) {
+            if (window.electronFSAPI) {
                 appDataDir = await window.electronFSAPI.appLocalDataDir();
             }
             testPath = fs.getTauriVirtualPath(`${appDataDir}test-phoenix-fs`);
@@ -182,7 +178,7 @@ describe(`web worker filer tests`, function () {
     _setupTests(TEST_TYPE_FILER);
 });
 
-if(window.__TAURI__ || window.__ELECTRON__){
+if(window.__ELECTRON__){
     describe(`web worker Tauri WS tests`, function () {
         _setupTests(TEST_TYPE_TAURI_WS);
     });
@@ -190,7 +186,7 @@ if(window.__TAURI__ || window.__ELECTRON__){
 
 if(window.supportsFsAccessAPIs) {
     describe(`web worker fs access tests`, function () {
-        if(window.__TAURI__ || window.__ELECTRON__){
+        if(window.__ELECTRON__){
             it(`fs access tests are disabled in tauri/electron`, function () {});
             return;
         } else {

@@ -4,9 +4,6 @@ function _setupTests(testType) {
     let testPath, watcher, watcher2;
 
     function consoleLogToShell(message) {
-        if(window.__TAURI__) {
-            return window.__TAURI__.invoke("console_log", {message});
-        }
         if(window.__ELECTRON__) {
             window.electronAppAPI.consoleLog(message);
             return Promise.resolve();
@@ -15,9 +12,6 @@ function _setupTests(testType) {
     }
 
     async function _getTestBaseDir() {
-        if(window.__TAURI__) {
-            return window.__TAURI__.path.appLocalDataDir();
-        }
         if(window.__ELECTRON__) {
             return await window.electronFSAPI.appLocalDataDir();
         }
@@ -188,7 +182,7 @@ function _setupTests(testType) {
     });
 
     after(function () {
-        if(window.__TAURI__ || window.__ELECTRON__) {
+        if(window.__ELECTRON__) {
             fs.forceUseNodeWSEndpoint(false);
         }
     });
@@ -478,7 +472,7 @@ describe(`Watcher: Browser virtual fs tests: filer paths`, function () {
     _setupTests(TEST_TYPE_FILER);
 });
 
-if(window.__TAURI__ || window.__ELECTRON__){
+if(window.__ELECTRON__){
     describe(`Watcher: Browser virtual fs tests: tauri paths`, function () {
         _setupTests(TEST_TYPE_TAURI);
     });
@@ -490,7 +484,7 @@ if(window.__TAURI__ || window.__ELECTRON__){
 
 if(window.supportsFsAccessAPIs){
     describe(`Watcher: Browser virtual fs tests: fs access mount point paths`, function () {
-        if(window.__TAURI__ || window.__ELECTRON__){
+        if(window.__ELECTRON__){
             it('fs access Watcher tests are disabled in tauri/electron', function () {});
             return;
         }

@@ -23,7 +23,7 @@ window.waitForTrue = async function(checkFn, timeoutMs) {
     });
 };
 
-if(window.__TAURI__ || window.__ELECTRON__) {
+if(window.__ELECTRON__) {
     before(async function () {
         this.timeout(15000); // Increase mocha timeout for Node WebSocket setup
         // Wait up to 10 seconds for Node WebSocket to be ready

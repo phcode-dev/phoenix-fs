@@ -5,11 +5,11 @@ Linux-inspired file system directly within your browser. This library
 brings  Node.js `fs` APIs to the browser.
 
 Phoenix VFS is designed with platform neutrality in mind.
-This ensures that if you use phoenix vfs as your file system layer, then the code written for browser environments works consistently across popular browsers like Chrome, Edge, Firefox, and Safari, as well as native platforms such as Mac, Windows, and Linux (via Electron or Tauri).
+This ensures that if you use phoenix vfs as your file system layer, then the code written for browser environments works consistently across popular browsers like Chrome, Edge, Firefox, and Safari, as well as native platforms such as Mac, Windows, and Linux (via Electron).
 
-> **Note:** Tauri support is being deprecated. **Electron is the recommended native platform** going forward.
-> The Tauri integration and its tests are kept for existing users for now, but new integrations should use Electron.
-> The `/tauri/` path prefix and the `Tauri` named APIs are retained in Electron for backward compatibility.
+> **Note:** Tauri support was removed in version 5. **Electron is the supported native platform.**
+> The `/tauri/` path prefix and the `Tauri` named APIs (Eg. `fs.getTauriPlatformPath`) are retained as is for
+> backward compatibility. If you need Tauri, use the `4.x` versions of this library.
 
 The fs lib is available across all browser contexts: the main browser window,
 web workers, shared workers, and service workers.
@@ -20,26 +20,22 @@ The library supports file read and write in all encodings(Eg. utf8, utf16, latin
 
 Here's a closer look at the Phoenix VFS organization:
 
-- **Root File System (`/`)**: At its core, the root file system is backed by IndexedDB. Additional paths, such as those from Tauri or `fs` access, will be automatically mounted to this root when detected.
+- **Root File System (`/`)**: At its core, the root file system is backed by IndexedDB. Additional paths, such as native paths in Electron or `fs` access, will be automatically mounted to this root when detected.
 
 - **Fs Access APIs (`/mnt`)**: If your environment supports `fs` access APIs, you'll find them conveniently mounted under the `/mnt` path. use `fs.mountNativeFolder` API to add more platform folders.
 
-- **Tauri APIs Integration** *(being deprecated, use Electron instead)*:
-  - When Tauri APIs are active, you gain direct access to your local machine's file system through the `/tauri/` path.
+- **Native file system in Electron (`/tauri`)**:
+  - In Electron, you gain direct access to your local machine's file system through the `/tauri/` path.
+    The path prefix is named `/tauri/` for backward compatibility.
   - **Windows Example**: `/tauri/c/Program Files/` could represent the C drive's "Program Files" directory.
   - **Linux/macOS Example**: `/tauri/usr/bin/` might be an accessible directory, akin to native paths you'd expect on these platforms.
 
-- **Electron Support** *(recommended)*:
-  - Electron is also supported using the same `/tauri/` paths for backward compatibility.
-  - The APIs work identically in both Electron and Tauri environments.
-
 - **Node Websocket Connector Integration**:
-  - The `/tauri/` paths can be accessed via websockets. This integration is much more
-    performant than Tauri's fs rust APIs(generally 4x faster and 10x faster for large files).
+  - The `/tauri/` paths can also be accessed via websockets, which keeps file IO off the Electron IPC channel.
   - As we use websockets to connection to a node process that executes the actual fs operations,
     the ws backed `/tauri/` apis are available in all web/shared/service workers.
   - This is recommended to use in main browser window as well, as this will relieve the main thread
-    of tauri fs access apis that typically leads to blocking/freezing js window on large file access.
+    of fs access apis that typically leads to blocking/freezing js window on large file access.
   - Supports filesystem watcher APIs that behaves consistently across all platforms.
 
 By adopting Phoenix VFS, you're not just leveraging a file system; you're integrating a dynamic, adaptable layer that bridges the web and native worlds, making your web applications more powerful and reduces development time and costs.
@@ -51,14 +47,13 @@ By adopting Phoenix VFS, you're not just leveraging a file system; you're integr
     * [Getting the code locally](#getting-the-code-locally)
     * [Usage in browser](#usage-in-browser)
     * [Usage in web-worker in browser](#usage-in-web-worker-in-browser)
-    * [Usage in Tauri](#usage-in-tauri)
-  * [Usage in Tauri with Node Websocket Connector](#usage-in-tauri-with-node-websocket-connector)
+    * [Usage in Electron](#usage-in-electron)
+  * [Usage with Node Websocket Connector](#usage-with-node-websocket-connector)
     * [Example: Setting Up Your Own `phoenix-fs` Server in Node.js](#example-setting-up-your-own-phoenix-fs-server-in-nodejs)
   * [Development](#development)
   * [Tests in Browser](#tests-in-browser)
     * [Debug Symbols in tests.](#debug-symbols-in-tests)
   * [Tests in electron](#tests-in-electron)
-  * [Tests in tauri](#tests-in-tauri)
     * [Publishing to npm](#publishing-to-npm)
 * [API Docs](#api-docs)
   * [Error Codes](#error-codes)
@@ -181,33 +176,28 @@ fs.mountNativeFolder((err, mountPathArray)=>{
 });
 ```
 
-### Usage in Tauri
+### Usage in Electron
 
-> **Deprecated:** Tauri support is being deprecated. Electron is the recommended native platform.
+The `src-electron` folder in this repository is a working electron shell that you can use as a reference.
 
-Make sure to use tauri with [`withglobaltauri`](https://tauri.app/v1/api/config/#buildconfig.withglobaltauri) option set in tauri config.
-Install the required Tauri plugin by adding the following to your Cargo.toml file:
-```toml
-[dependencies]
-winapi = { version = "0.3", features = ["fileapi"] }
-tauri-plugin-fs-extra = { git = "https://github.com/tauri-apps/plugins-workspace", branch = "v1" }
-serde = "1.0"
-serde_json = "1.0"
-```
-Then:  
-1. Copy `src-tauri/src/platform.rs` to the same folder of your tauri main file.
-2. Copy all `#[tauri::command]` from `src-tauri/src/main.rs` to your tauri main file.
-3. Update your `tauri::Builder::default()` section in your tauri `main fn()`
+1. In your electron main process, copy `src-electron/main-fs-ipc.js`, `src-electron/ipc-security.js` and
+   `src-electron/config.js`, and call `registerFsIpcHandlers()` at startup. The IPC handlers only respond to
+   trusted origins, see `trustedElectronDomains` and `stage` in `src-electron/package.json`.
+2. In your preload script, expose the `electronFSAPI` object with `contextBridge.exposeInMainWorld` as done in
+   `src-electron/preload.js`.
+3. In your web page, set `window.__ELECTRON__ = true` before using the fs APIs.
 
-## Usage in Tauri with Node Websocket Connector
+Native paths are then available under the `/tauri/` path prefix.
 
-Tauri APIs are accessible exclusively from the main thread.
-As a workaround, we provide a unique connector that facilitates communication with Node.js
+## Usage with Node Websocket Connector
+
+The Electron IPC APIs are accessible exclusively from the main window.
+We provide a connector that facilitates communication with Node.js
 through websockets directly from the browser, granting access to the file system from webWorkers.
 This setup ensures flexibility, enabling the utilization of this library from both the primary browser tab and any worker threads.
+File system watchers and folder copy for native paths are also served by this connector.
 
-For a detailed Node.js implementation, refer to this repository.
-If the requirement arises to bundle your Node binary, the tauri sidecar feature can be used to bundle node with your tauri app.
+The node side implementation is in the `src-node` folder of this repository.
 
 ### Example: Setting Up Your Own `phoenix-fs` Server in Node.js
 
@@ -276,7 +266,7 @@ If you want to debug the tests with more debug symbols, search for `<script src=
 
 ## Tests in electron
 
-Electron is the recommended native platform. To run the tests in electron on Linux, macOS or Windows:
+Tests run against the built artifacts in dist folder, on Linux, macOS and Windows:
 
 ```bash
 npm install
@@ -286,25 +276,6 @@ npm run test-electron
 # or run the tests and quit with the test exit code, as done in CI
 npm run test-electron-ci
 ```
-
-## Tests in tauri
-
-> **Deprecated:** Tauri support is being deprecated. Electron is the recommended native platform,
-> see [Tests in electron](#tests-in-electron).
-Again, Test runs tests against the built artifacts in dist folder.
-To develop tests in tauri, run the following commands: 
-1. First, build the artifacts in the `dist` folder by running:
-
-```bash
-npm run build
-```
-
-2. Next, initiate the tests by executing:
-
-```bash
-npm run test-tauri
-```
-This command will build the Tauri app and run the tests against the built artifacts.
 
 While developing tests, keep the following points in mind:
 - After making changes to the files in the `test` folder, press the `F5` key to reload and apply the changes to the tests.
@@ -473,10 +444,10 @@ fs.mountNativeFolder(dirHandle, function(error, [mountPath]) {
 
 ## `fs.openTauriFilePickerAsync(options?)` Function
 
-Opens the Tauri file picker asynchronously with given options. If options aren't provided, defaults to picking a single file. If the `defaultPath` option isn't provided, it will default to the user's document directory.
+Opens the native file picker asynchronously with given options. Only available in the Electron main window. The `Tauri` in the API name is retained for backward compatibility. If options aren't provided, defaults to picking a single file. If the `defaultPath` option isn't provided, it will default to the user's document directory.
 
 ### Parameters:
-- **options** (Object, optional): Configuration options for the Tauri file picker.
+- **options** (Object, optional): Configuration options for the file picker.
   - **directory** (boolean, default: `false`): Whether it is a directory or file to be picked.
   - **multiple** (boolean, default: `false`): Whether to allow picking multiple files.
   - **defaultPath** (string, optional): Default directory to open in the file picker. Defaults to the document directory if not provided.
@@ -527,11 +498,11 @@ Opens the Tauri file picker asynchronously with given options. If options aren't
 
 ## `fs.openTauriFileSaveDialogueAsync(options?)` Function
 
-Opens the Tauri file save dialogue asynchronously using the provided options. If the `defaultPath` option isn't provided, it defaults to the user's document directory.
+Opens the native file save dialogue asynchronously using the provided options. Only available in the Electron main window. The `Tauri` in the API name is retained for backward compatibility. If the `defaultPath` option isn't provided, it defaults to the user's document directory.
 
 ### Parameters:
 
-- **options** (Object, optional): Configuration options for the Tauri file save dialogue.
+- **options** (Object, optional): Configuration options for the file save dialogue.
   - **defaultPath** (string, optional): Initial directory or file path. If it's a directory path, the dialog interface will change to that folder. If it's not an existing directory, the file name will be set to the dialog's file name input and the dialog will be set to the parent folder. If not provided, defaults to the user's document directory.
   - **title** (string, optional): The title of the dialog window.
   - **filters** (Array<{name: string, extensions: string[]}>, optional): Extension filters for the file dialog. For example:
@@ -562,9 +533,9 @@ fs.openTauriFileSaveDialogueAsync({
 ```
 
 ## `fs.showSaveDialog` Function
-Same as `fs.openTauriFileSaveDialogueAsync` Function if executed in Tauri browser main window. Not supported in Tauri web workers.
+Same as `fs.openTauriFileSaveDialogueAsync` Function if executed in the Electron main window. Not supported in web workers.
 
-Throws not implemented error in non-tauri environments.
+Throws not implemented error in non-electron environments.
 
 ## `fs.getTauriPlatformPath(phoenixFSPath)` function
 
@@ -599,7 +570,7 @@ fs.getTauriPlatformPath('/tauri/home/user/a.txt');  // Returns: '/home/user/a.tx
 
 ## `fs.getTauriVirtualPath(platformPath)` function
 
-Converts platform-specific Tauri paths to Phoenix virtual file system path. 
+Converts platform-specific native paths to Phoenix virtual file system path. 
 
 - For Windows: `c:\d\a.txt` will be translated to `/tauri/c/d/a.txt`.
 - For *nix systems (Linux/Mac/Unix): `/x/y/a.txt` will be translated to `/tauri/x/y/a.txt`.
@@ -930,7 +901,7 @@ fs.writeFile("/path/to/file", "Hello World", 'utf8', function(err) {
 ## `fs.setNodeWSEndpoint(websocketEndpoint)`
 
 Sets the websocket endpoint and returns a promise that resolves
-when the tauri node fs connection is open. It ensures the socket remains
+when the node fs connection is open. It ensures the socket remains
 open across failures and automatically reconnects as necessary.
 
 - **Parameters:**
@@ -959,7 +930,7 @@ Throws an error if the Node WebSocket endpoint is not set.
 
 Sets the preference to use the Node WebSocket endpoint if available.
 Throws an error if the Node WebSocket endpoint is not set.
-If a Node connection is not available, it falls back to Tauri.
+If a Node connection is not available, it falls back to the Electron IPC APIs.
 To always force the library to use the Node WebSocket endpoint for all FS APIs, use `fs.forceUseNodeWSEndpoint`.
 
 - **Parameters**
@@ -985,10 +956,10 @@ This function returns a promise that resolves an `EventEmitter` that will emit t
 The watcher will ignore all files matching patterns in the provided gitignore.
 
 
-> **NOTE:** Behavior differs between paths within `/tauri/` and other paths. Within Tauri, every file and folder modification is emitted as a distinct event. However, for other paths, the events are aggregated to the nearest discernible parent directory.
+> **NOTE:** Behavior differs between paths within `/tauri/` and other paths. Within `/tauri/` paths, every file and folder modification is emitted as a distinct event. However, for other paths, the events are aggregated to the nearest discernible parent directory.
 > **Examples:**
 >
-> 1. **Within Tauri Paths:**
+> 1. **Within `/tauri/` Paths:**
 >   If you rename a parent directory named `parentDir` to `newDir` containing two files (`file1.txt` and `file2.txt`), you will receive six separate events:
 >   - 2 Events for `UNLINK_DIR` `parentDir` and `ADD_DIR` `newDir`
 >   - 2 Event for the `UNLINK_FILE` `parentDir/file1.txt` and `parentDir/file2.txt` due to its parent's renaming.
@@ -996,7 +967,7 @@ The watcher will ignore all files matching patterns in the provided gitignore.
 > 2. **Other Paths:**
 >   Using the same scenario as above (renaming `parentDir` with two files inside), you will receive just two event(`UNLINK_DIR` and `ADD_DIR`) indicating the change in the `parentDir`. The individual changes to `file1.txt` and `file2.txt` are aggregated under the parent directory's event.
 >
-> This means developers working with Tauri paths should design their event handlers to accommodate individual events for each file and directory change.
+> This means developers working with `/tauri/` paths should design their event handlers to accommodate individual events for each file and directory change.
 
 
 ### Parameters

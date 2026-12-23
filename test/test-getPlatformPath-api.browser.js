@@ -84,16 +84,14 @@ describe(`test getTauriVirtualPath api`, function () {
     }
 });
 
-if(window.__TAURI__ || window.__ELECTRON__){
+if(window.__ELECTRON__){
     describe(`test _get_windows_drives api`, function () {
         function isLetter(str) {
             return !!(str.length === 1 && str.match(/[a-z]/i));
         }
 
         async function getWindowsDrives() {
-            if (window.__TAURI__) {
-                return window.__TAURI__.invoke('_get_windows_drives');
-            } else if (window.electronFSAPI) {
+            if (window.electronFSAPI) {
                 return window.electronFSAPI.getWindowsDrives();
             }
             return null;
@@ -117,9 +115,7 @@ if(window.__TAURI__ || window.__ELECTRON__){
 
     describe(`test homeDir api`, function () {
         async function getHomeDir() {
-            if (window.__TAURI__) {
-                return window.__TAURI__.path.homeDir();
-            } else if (window.electronFSAPI) {
+            if (window.electronFSAPI) {
                 return window.electronFSAPI.homeDir();
             }
             return null;
@@ -143,9 +139,7 @@ if(window.__TAURI__ || window.__ELECTRON__){
 
     describe(`test tempDir api`, function () {
         async function getTempDir() {
-            if (window.__TAURI__) {
-                return window.__TAURI__.os.tempdir();
-            } else if (window.electronFSAPI) {
+            if (window.electronFSAPI) {
                 return window.electronFSAPI.tempDir();
             }
             return null;
@@ -169,9 +163,7 @@ if(window.__TAURI__ || window.__ELECTRON__){
 
     describe(`test path.sep api`, function () {
         function getPathSep() {
-            if (window.__TAURI__) {
-                return window.__TAURI__.path.sep;
-            } else if (window.electronFSAPI) {
+            if (window.electronFSAPI) {
                 return window.electronFSAPI.path.sep;
             }
             return null;
