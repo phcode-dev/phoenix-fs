@@ -317,6 +317,7 @@ function splitMetadataAndBuffer(concatenatedBuffer) {
 /**
  * Convert Phoenix virtual file system path to platform-specific paths.
  * For Windows, `/tauri/c/d/a.txt` will correspond to `c:\d\a.txt`.
+ * For Windows network shares (UNC paths), `/tauri/unc/server/share/a.txt` will correspond to `\\server\share\a.txt`.
  * For *nix systems (Linux/Mac/Unix), `/tauri/x/y/a.txt` will correspond to `/x/y/a.txt`.
  *
  * @param {string} phoenixFSPath - The Phoenix virtual file system path to be converted.
@@ -327,6 +328,8 @@ function splitMetadataAndBuffer(concatenatedBuffer) {
  * @example
  * // On a Windows system
  * getTauriPlatformPath('/tauri/c/users/user/a.txt');  // Returns: 'c:\users\user\a.txt'
+ * // network share (UNC) paths in windows
+ * getTauriPlatformPath('/tauri/unc/server/share/a.txt');  // Returns: '\\server\share\a.txt'
  *
  * // On a *nix system
  * getTauriPlatformPath('/tauri/home/user/a.txt');  // Returns: '/home/user/a.txt'
@@ -344,6 +347,16 @@ function getTauriPlatformPath(phoenixFSPath) {
         if(!parts[0].length){
             // maps to just ":\", no drive prefix available
             throw new Errors.EINVAL('Invalid Phoenix FS path for windows: ' + phoenixFSPath);
+        }
+        if(parts[0].toLowerCase() === Constants.WINDOWS_UNC_SEGMENT){
+            // network share path. `/tauri/unc/server/share/dir/a.txt` maps to `\\server\share\dir\a.txt`
+            if(!parts[1] || !parts[2]){
+                // `/tauri/unc` and `/tauri/unc/server` are virtual dirs that cannot be used for file system
+                // operations. `fs.getTauriPlatformPath` returns `\\` and `\\server` for them.
+                throw new Errors.EINVAL('Invalid Phoenix FS path for windows network share, ' +
+                    'expected /tauri/unc/server/share: ' + phoenixFSPath);
+            }
+            return `\\\\${parts[1]}\\${parts[2]}\\${parts.slice(3).join('\\')}`;
         }
         return `${parts[0]}:\\${parts.slice(1).join('\\')}`;
     } else {
@@ -364,6 +377,8 @@ function getTauriPlatformPath(phoenixFSPath) {
  * @example
  * // On a Windows system
  * getTauriVirtualPath('c:\users\user\a.txt');  // Returns: '/tauri/c/users/user/a.txt'
+ * // network share (UNC) paths in windows
+ * getTauriVirtualPath('\\server\share\a.txt');  // Returns: '/tauri/unc/server/share/a.txt'
  *
  * // On a *nix system
  * getTauriVirtualPath('/home/user/a.txt');  // Returns: '/tauri/home/user/a.txt'
@@ -371,7 +386,21 @@ function getTauriPlatformPath(phoenixFSPath) {
 function getTauriVirtualPath(platformPath) {
     if (IS_WINDOWS) {
         // For Windows, we split using both forward and backward slashes because users might use either
-        let parts = platformPath.split(/[\\/]/);
+        const longUNCPath = /^[\\/]{2}\?[\\/]UNC[\\/](.*)$/i.exec(platformPath); // \\?\UNC\server\share\a.txt
+        const longPath = /^[\\/]{2}\?[\\/](.*)$/.exec(platformPath); // \\?\c:\dir\a.txt
+        const uncPath = /^[\\/]{2}([^\\/?.].*)$/.exec(platformPath); // \\server\share\a.txt
+        if (/^[\\/]{2}$/.test(platformPath)) {
+            // `\\` is the root of all network shares
+            return `${Constants.TAURI_ROOT}/${Constants.WINDOWS_UNC_SEGMENT}`;
+        }
+        if (longUNCPath || uncPath) {
+            const uncParts = (longUNCPath || uncPath)[1].split(/[\\/]/);
+            if (!uncParts[0]) {
+                throw new Errors.EINVAL('Invalid Windows path format: ' + platformPath);
+            }
+            return `${Constants.TAURI_ROOT}/${Constants.WINDOWS_UNC_SEGMENT}/${uncParts.join('/')}`;
+        }
+        let parts = (longPath ? longPath[1] : platformPath).split(/[\\/]/);
         if (!parts[0].endsWith(':') || parts[0].length !== 2) {
             throw new Errors.EINVAL('Invalid Windows path format: ' + platformPath);
         }
@@ -402,6 +431,39 @@ function isTauriSubPath(path) {
     return false;
 }
 
+// returns the path segments after `/tauri/unc` if the given path is a windows network share path, else null.
+function _getWindowsUNCParts(path) {
+    if (!IS_WINDOWS || typeof path !== 'string' || !path) {
+        return null;
+    }
+    const parts = globalObject.path.normalize(path).split('/').filter(part => part);
+    if (parts.length < 2 || `/${parts[0]}` !== Constants.TAURI_ROOT || parts[1].toLowerCase() !== Constants.WINDOWS_UNC_SEGMENT) {
+        return null;
+    }
+    return parts.slice(2);
+}
+
+/**
+ * In windows, `/tauri/unc` and `/tauri/unc/server` are virtual directories that only exist to hold the network
+ * share paths of the form `/tauri/unc/server/share`. They have no platform path and cannot be modified.
+ * @param path
+ * @returns {boolean} true if the given path is one of those virtual directories. Always false in other platforms.
+ */
+function isWindowsUNCVirtualDirRoot(path) {
+    const uncParts = _getWindowsUNCParts(path);
+    return !!uncParts && uncParts.length < 2;
+}
+
+/**
+ * Check if the given path is the root of a windows network share. Eg. `/tauri/unc/server/share`
+ * @param path
+ * @returns {boolean} Always false in other platforms.
+ */
+function isWindowsUNCShareRoot(path) {
+    const uncParts = _getWindowsUNCParts(path);
+    return !!uncParts && uncParts.length === 2;
+}
+
 /**
  * Check if the given path is '/tauri' folder.
  * @param path
@@ -426,6 +488,8 @@ const Utils = {
     createFromNodeStat,
     isTauriSubPath,
     isTauriPath,
+    isWindowsUNCVirtualDirRoot,
+    isWindowsUNCShareRoot,
     getTauriPlatformPath,
     getTauriVirtualPath,
     validateFileOptions,

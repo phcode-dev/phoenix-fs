@@ -32,6 +32,9 @@ const Constants = {
     IDB_RW_TYPE: 'readwrite',
     MOUNT_POINT_ROOT: '/mnt',
     TAURI_ROOT: "/tauri",
+    // In windows, network share (UNC) paths like `\\server\share\dir` are mapped under this reserved segment as
+    // `/tauri/unc/server/share/dir`. Drive letters are always a single letter, so this never collides with a drive.
+    WINDOWS_UNC_SEGMENT: "unc",
     BINARY_ENCODING: "binary",
     BYTE_ARRAY_ENCODING: "byte_array",
     WATCH_EVENTS: {

@@ -542,10 +542,16 @@ function _watch(ws, metadata) {
         socketGroupID = ws.socketGroupID;
     try{
         const gitignore = ignore().add(gitIgnorePaths);
+        const isWatchingUNCPath = process.platform === 'win32' && fullPathToWatch.startsWith('\\\\');
 
         // Filter function to integrate with chokidar
         function isIgnored(pathToFilter) {
             pathToFilter = path.normalize(pathToFilter);
+            if(isWatchingUNCPath && pathToFilter.startsWith('\\') && !pathToFilter.startsWith('\\\\')) {
+                // chokidar drops one of the two leading slashes of windows network share(UNC) paths when it
+                // calls the ignored function. Eg. `\\server\share\dir` comes in as `/server/share/dir`.
+                pathToFilter = path.normalize(`\\${pathToFilter}`);
+            }
             if(fullPathToWatch === pathToFilter) {
                 // if we are watching a file directly given file name, we don't run it though gitignore.
                 // also we cant get relative path of gitignore with respect to a file as root.

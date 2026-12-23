@@ -181,7 +181,7 @@ async function openElectronFileSaveDialogueAsync(options) {
 }
 
 async function _getElectronStat(vfsPath) {
-    const platformPath = globalObject.fs.getTauriPlatformPath(vfsPath);
+    const platformPath = Utils.getTauriPlatformPath(vfsPath);
     const stats = await unwrapFsResult(globalObject.electronFSAPI.fsStat(platformPath));
     return Utils.createFromNodeStat(vfsPath, stats, Constants.ELECTRON_DEVICE_NAME);
 }
@@ -222,6 +222,13 @@ function readdir(path, options, callback) {
     if (typeof options === 'function') {
         callback = options;
         options = {};
+    }
+
+    if (Utils.isWindowsUNCVirtualDirRoot(path)) {
+        // `/tauri/unc` and `/tauri/unc/server` are virtual dirs in windows. Network servers and their shares
+        // cannot be listed, so they are always empty. The share paths under them can still be accessed.
+        callback(null, []);
+        return;
     }
 
     if (!globalObject.__ELECTRON__ || forceNodeWs || (preferNodeWs && NodeTauriFS.isNodeWSReady())) {
@@ -290,6 +297,10 @@ function mkdirs(path, mode, recursive, callback) {
  */
 function stat(path, callback, options = {}) {
     path = globalObject.path.normalize(path);
+    if (Utils.isWindowsUNCVirtualDirRoot(path)) {
+        callback(null, Utils.createDummyStatObject(path, true, Constants.ELECTRON_DEVICE_NAME));
+        return;
+    }
     if (!globalObject.__ELECTRON__ || forceNodeWs || (preferNodeWs && NodeTauriFS.isNodeWSReady())) {
         return NodeTauriFS.stat(path, callback, options);
     }
@@ -517,6 +528,8 @@ async function copy(src, dst, callback) {
 const ElectronFS = {
     isTauriPath: Utils.isTauriPath,
     isTauriSubPath: Utils.isTauriSubPath,
+    isWindowsUNCVirtualDirRoot: Utils.isWindowsUNCVirtualDirRoot,
+    isWindowsUNCShareRoot: Utils.isWindowsUNCShareRoot,
     getTauriPlatformPath: Utils.getTauriPlatformPath,
     getTauriVirtualPath: Utils.getTauriVirtualPath,
     openElectronFilePickerAsync,
