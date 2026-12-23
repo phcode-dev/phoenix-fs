@@ -36,6 +36,7 @@ const {Utils} = require("./utils");
 const {NodeTauriFS} = require("./fslib_node_ws");
 
 const IS_WINDOWS = navigator.userAgent.includes('Windows');
+const IS_MACOS = navigator.userAgent.includes('Macintosh') || navigator.userAgent.includes('Mac OS');
 let preferNodeWs = false,
     forceNodeWs = false;
 
@@ -185,7 +186,11 @@ function _readDirHelper(entries, path, options, callback, useDummyStats) {
         if (!options.withFileTypes) {
             children.push(entry.name);
         } else if (useDummyStats) {
-            children.push(Utils.createDummyStatObject(`${path}/${entry.name}`, true, Constants.TAURI_DEVICE_NAME));
+            children.push(Utils.createDummyStatObject(`${path}/${entry.name}`, true, Constants.ELECTRON_DEVICE_NAME));
+        } else if (IS_MACOS && path === Constants.TAURI_ROOT && entry.name === '.VolumeIcon.icns') {
+            // in mac, this file in the root fs is not accessible(dangling link). stat fails with ENOENT and
+            // would fail the whole readdir. The node ws layer skips it too.
+            continue;
         } else {
             children.push(_getElectronStat(`${path}/${entry.name}`));
         }
@@ -218,9 +223,15 @@ function readdir(path, options, callback) {
     }
 
     if (IS_WINDOWS && path === Constants.TAURI_ROOT) {
-        // Windows drive listing not supported via Electron IPC fallback
-        // NodeTauriFS should handle this
-        callback(new Errors.ENOSYS('Windows drive listing requires NodeTauriFS'));
+        // In Windows, the root dir lists the available drive letters. Eg. /tauri/c, /tauri/d
+        globalObject.electronFSAPI.getWindowsDrives()
+            .then(drives => {
+                const entries = (drives || []).map(drive => ({name: drive}));
+                _readDirHelper(entries, path, options, callback, true);
+            })
+            .catch(err => {
+                callback(mapNodeErrorMessage(err, path, 'Failed to get drives: '));
+            });
         return;
     }
 
