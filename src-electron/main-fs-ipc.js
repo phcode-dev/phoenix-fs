@@ -77,18 +77,16 @@ function registerFsIpcHandlers() {
         if (process.platform !== 'win32') {
             return null;
         }
-        // On Windows, check which drive letters exist by testing A-Z
-        const drives = [];
+        // On Windows, check which drive letters exist by testing A-Z. All letters are checked in parallel so
+        // that a slow letter (Eg. a disconnected network drive) does not hold up the others.
+        const letters = [];
         for (let i = 65; i <= 90; i++) { // A-Z
-            const letter = String.fromCharCode(i);
-            const drivePath = `${letter}:\\`;
-            try {
-                await fsp.access(drivePath);
-                drives.push(letter);
-            } catch {
-                // Drive doesn't exist
-            }
+            letters.push(String.fromCharCode(i));
         }
+        const results = await Promise.all(letters.map(letter =>
+            fsp.access(`${letter}:\\`).then(() => letter, () => null) // null if the drive doesn't exist
+        ));
+        const drives = results.filter(letter => letter !== null);
         return drives.length > 0 ? drives : null;
     });
 
