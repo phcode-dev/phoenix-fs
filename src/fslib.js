@@ -86,6 +86,10 @@ function _ensure_mount_directory() {
     NativeFS.refreshMountPoints();
 }
 
+const UNC_VIRTUAL_DIR_MESSAGE = 'Windows network share virtual directories /tauri/unc and /tauri/unc/server ' +
+    'cannot be modified: ';
+const UNC_SHARE_ROOT_MESSAGE = 'Windows network share root cannot be modified: ';
+
 function _getFirstFunctionIndex(argsArray) {
     for(let i=0; i<argsArray.length; i++){
         if (typeof argsArray[i] === 'function') {
@@ -113,6 +117,12 @@ const fileSystemLib = {
         return ElectronFS.openElectronFileSaveDialogueAsync(options);
     },
     getTauriPlatformPath: function (virtualPath) {
+        if(ElectronFS.isWindowsUNCVirtualDirRoot(virtualPath)) {
+            // `/tauri/unc` maps to `\\` and `/tauri/unc/server` maps to `\\server`. These are valid windows network
+            // paths, but are not file system paths. So only this api returns them, the fs apis never use them.
+            const server = globalObject.path.normalize(virtualPath).split('/').filter(part => part)[2];
+            return `\\\\${server || ''}`;
+        }
         if(ElectronFS.isTauriPath(virtualPath) || ElectronFS.isTauriSubPath(virtualPath)) {
             return ElectronFS.getTauriPlatformPath(virtualPath);
         }
@@ -120,6 +130,12 @@ const fileSystemLib = {
     },
     getTauriVirtualPath: function (platformPath) {
         return ElectronFS.getTauriVirtualPath(platformPath);
+    },
+    isWindowsUNCVirtualDirRoot: function (path) {
+        return ElectronFS.isWindowsUNCVirtualDirRoot(path);
+    },
+    isWindowsUNCShareRoot: function (path) {
+        return ElectronFS.isWindowsUNCShareRoot(path);
     },
     readdir: function (...args) { // (path, options, callback)
         let path = args[0];
@@ -147,6 +163,10 @@ const fileSystemLib = {
     },
     readFile: function (...args) { // (path, options, callback)
         let path = args[0];
+        if(ElectronFS.isWindowsUNCVirtualDirRoot(path)) {
+            const callback = args[_getFirstFunctionIndex(args)];
+            return callback(new Errors.EISDIR('Cannot read a directory as file: ' + path, path));
+        }
         if(ElectronFS.isTauriSubPath(path)) {
             return ElectronFS.readFile(...args);
         } else if(Mounts.isMountSubPath(path)) {
@@ -176,6 +196,9 @@ const fileSystemLib = {
             args[callbackIndex] = callbackInterceptor;
         }
 
+        if(ElectronFS.isWindowsUNCVirtualDirRoot(path)) {
+            return callbackInterceptor(new Errors.EISDIR('Cannot write to a directory: ' + path, path));
+        }
         if(ElectronFS.isTauriSubPath(path)) {
             return ElectronFS.writeFile(...args);
         }
@@ -206,6 +229,9 @@ const fileSystemLib = {
             args[callbackIndex] = callbackInterceptor;
         }
 
+        if(ElectronFS.isWindowsUNCVirtualDirRoot(path)) {
+            return callbackInterceptor(new Errors.EPERM(UNC_VIRTUAL_DIR_MESSAGE + path, path));
+        }
         if(ElectronFS.isTauriSubPath(path)) {
             return ElectronFS.mkdirs(...args);
         }
@@ -246,6 +272,15 @@ const fileSystemLib = {
             cb(new Errors.EPERM('Tauri root directory cannot be renamed.'));
             return;
         }
+        for(const renamePath of [oldPath, newPath]) {
+            if(ElectronFS.isWindowsUNCVirtualDirRoot(renamePath)) {
+                cb(new Errors.EPERM(UNC_VIRTUAL_DIR_MESSAGE + renamePath, renamePath));
+                return;
+            } else if(ElectronFS.isWindowsUNCShareRoot(renamePath)) {
+                cb(new Errors.EPERM(UNC_SHARE_ROOT_MESSAGE + renamePath, renamePath));
+                return;
+            }
+        }
         if(oldPath !== newPath && oldPath.toLowerCase() === newPath.toLowerCase()) {
             // in windows, we should be able to rename "a.txt" to "A.txt". Since windows is case-insensitive,
             // the below stat(A.txt) will return a stat for "a.txt" which is not what we want.
@@ -284,6 +319,12 @@ const fileSystemLib = {
         if(Mounts.isMountPath(path) || ElectronFS.isTauriPath(path)) {
             callbackInterceptor(new Errors.EPERM('Mount root directory cannot be deleted.'));
             return ;
+        } else if(ElectronFS.isWindowsUNCVirtualDirRoot(path)) {
+            callbackInterceptor(new Errors.EPERM(UNC_VIRTUAL_DIR_MESSAGE + path, path));
+            return ;
+        } else if(ElectronFS.isWindowsUNCShareRoot(path)) {
+            callbackInterceptor(new Errors.EPERM(UNC_SHARE_ROOT_MESSAGE + path, path));
+            return ;
         } else if(ElectronFS.isTauriSubPath(path)) {
             return ElectronFS.unlink(path, callbackInterceptor);
         }
@@ -319,6 +360,12 @@ const fileSystemLib = {
             callbackInterceptor(new Errors.EINVAL(`Error copying: ${dst} cannot be a subpath of ${src}`));
             return ;
         }
+        for(const copyPath of [src, dst]) {
+            if(ElectronFS.isWindowsUNCVirtualDirRoot(copyPath)) {
+                cb(new Errors.EPERM(UNC_VIRTUAL_DIR_MESSAGE + copyPath, copyPath));
+                return;
+            }
+        }
         // we have two implementation here even though the globalCopy fn is capable of copying anywhere. Native has its
         // own impl to prevent large number of file node io in fs access impl.
         // For native(/tauri/) paths, we copy with the node web socket fs adapter when it is available as it
@@ -341,6 +388,8 @@ const fileSystemLib = {
     watchAsync: function (path, gitIgnorePaths="") {
         if(ElectronFS.isTauriPath(path)) {
             throw new Errors.EPERM('Cannot watch root directory!', path);
+        } else if(ElectronFS.isWindowsUNCVirtualDirRoot(path)) {
+            throw new Errors.EPERM('Cannot watch windows network share virtual directory!', path);
         } else if(ElectronFS.isTauriSubPath(path)) {
             return NodeTauriFS.watchAsync(path, gitIgnorePaths);
         }
@@ -378,6 +427,8 @@ const fileSystemLib = {
 
         if (!recursive) {
             fileSystemLib.mkdir(path, mode, callback);
+        } else if(ElectronFS.isWindowsUNCVirtualDirRoot(path)) {
+            callback(new Errors.EPERM(UNC_VIRTUAL_DIR_MESSAGE + path, path));
         } else if(ElectronFS.isTauriSubPath(path)) {
             return ElectronFS.mkdirs(path, mode, true, callback);
         } else {

@@ -28,6 +28,8 @@ Here's a closer look at the Phoenix VFS organization:
   - In Electron, you gain direct access to your local machine's file system through the `/tauri/` path.
     The path prefix is named `/tauri/` for backward compatibility.
   - **Windows Example**: `/tauri/c/Program Files/` could represent the C drive's "Program Files" directory.
+  - **Windows network share Example**: `/tauri/unc/server/share/docs/` represents the network (UNC) path
+    `\\server\share\docs\`. See [Windows network shares](#windows-network-shares-tauriunc).
   - **Linux/macOS Example**: `/tauri/usr/bin/` might be an accessible directory, akin to native paths you'd expect on these platforms.
 
 - **Node Websocket Connector Integration**:
@@ -88,6 +90,7 @@ By adopting Phoenix VFS, you're not just leveraging a file system; you're integr
     * [Returns](#returns-3)
     * [Throws](#throws-1)
     * [Example](#example)
+  * [Windows network shares (`/tauri/unc`)](#windows-network-shares-tauriunc)
   * [`fs.mkdir(path, mode?, callback?)` function](#fsmkdirpath-mode-callback-function)
   * [`fs.mkdirs(path, mode?, recursive?, callback?)` function](#fsmkdirspath-mode-recursive-callback-function)
   * [`fs.readdir(path, options?, callback)` function](#fsreaddirpath-options-callback-function)
@@ -542,6 +545,7 @@ Throws not implemented error in non-electron environments.
 Convert Phoenix virtual file system path to platform-specific paths.
 
 - For Windows, `/tauri/c/d/a.txt` will correspond to `c:\d\a.txt`.
+- For Windows network shares, `/tauri/unc/server/share/a.txt` will correspond to `\\server\share\a.txt`.
 - For *nix systems (Linux/Mac/Unix), `/tauri/x/y/a.txt` will correspond to `/x/y/a.txt`.
 
 ### Parameters
@@ -561,6 +565,8 @@ Convert Phoenix virtual file system path to platform-specific paths.
 On a Windows system:
 ```javascript
 fs.getTauriPlatformPath('/tauri/c/users/user/a.txt');  // Returns: 'c:\users\user\a.txt'
+fs.getTauriPlatformPath('/tauri/unc/server/share/a.txt');  // Returns: '\\server\share\a.txt'
+fs.getTauriPlatformPath('/tauri/unc/server');  // Returns: '\\server'
 ```
 
 On a *nix system:
@@ -573,6 +579,8 @@ fs.getTauriPlatformPath('/tauri/home/user/a.txt');  // Returns: '/home/user/a.tx
 Converts platform-specific native paths to Phoenix virtual file system path. 
 
 - For Windows: `c:\d\a.txt` will be translated to `/tauri/c/d/a.txt`.
+- For Windows network shares: `\\server\share\a.txt` will be translated to `/tauri/unc/server/share/a.txt`.
+  The long path forms `\\?\UNC\server\share\a.txt` and `\\?\c:\d\a.txt` are also accepted.
 - For *nix systems (Linux/Mac/Unix): `/x/y/a.txt` will be translated to `/tauri/x/y/a.txt`.
 
 ### Parameters
@@ -593,6 +601,8 @@ On a Windows system:
 ```javascript
 fs.getTauriVirtualPath('c:\\users\\user\\a.txt');  
 // Returns: '/tauri/c/users/user/a.txt'
+fs.getTauriVirtualPath('\\\\server\\share\\a.txt');
+// Returns: '/tauri/unc/server/share/a.txt'
 ```
 
 On a *nix system:
@@ -600,6 +610,26 @@ On a *nix system:
 fs.getTauriVirtualPath('/home/user/a.txt');  
 // Returns: '/tauri/home/user/a.txt'
 ```
+
+## Windows network shares (`/tauri/unc`)
+
+In Windows, network share (UNC) paths that are not mapped to a drive letter are available under the reserved
+`/tauri/unc/` path. `\\server\share\dir\a.txt` is `/tauri/unc/server/share/dir/a.txt`. Drive letters are always
+a single letter, so `unc` never collides with a drive. In other platforms `/tauri/unc` is the normal folder `/unc`.
+
+- All fs apis, including `fs.watchAsync`, work on paths inside a share (`/tauri/unc/server/share/...`).
+- `/tauri/unc` and `/tauri/unc/server` are virtual directory roots. `fs.stat` reports them as directories and
+  `fs.readdir` returns an empty list, as the available servers and shares are not listed. They cannot be
+  created, deleted, renamed, copied or watched (`EPERM`).
+- The share root `/tauri/unc/server/share` cannot be deleted or renamed (`EPERM`).
+- `fs.readdir('/tauri')` lists only the drive letters.
+
+### `fs.isWindowsUNCVirtualDirRoot(path)` function
+Returns `true` if the path is `/tauri/unc` or `/tauri/unc/server` in Windows. Always `false` in other platforms.
+
+### `fs.isWindowsUNCShareRoot(path)` function
+Returns `true` if the path is a network share root like `/tauri/unc/server/share` in Windows. Always `false` in
+other platforms.
 
 ## `fs.mkdir(path, mode?, callback?)` function
 

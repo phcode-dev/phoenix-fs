@@ -8,6 +8,9 @@ item are in [tasks.md](tasks.md). Keep this file short.
       folders. Not fixed by upgrading chokidar.
 - [ ] **Major dependency upgrades** - electron, chokidar, ignore, eslint, parcel and others are behind by one
       or more major versions.
-- [ ] **Windows: network share support** - UNC paths like `\\server\share` cannot be expressed as `/tauri/` paths.
+- [ ] **Windows: network share follow ups** - `/tauri/unc/server/share` paths work. Open: watchers in network file
+      systems that have no change notifications (Eg. VirtualBox shared folders), listing shares.
+- [ ] **Electron: file dialogs** - the save as dialog does not work. The file open and folder open dialog apis
+      need to be checked too.
 - [ ] **Windows: volumes without a drive letter** - volumes reachable only as `\\?\Volume{GUID}\` are not
       listed or addressable.

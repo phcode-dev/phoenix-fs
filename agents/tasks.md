@@ -32,26 +32,43 @@ as a reference, and drop notes that have gone stale.
 - [ ] idb 7 -> 8, iconv-lite 0.6 -> 0.7, workbox-window 4 -> 7, open-cli 7 -> 9
 
 ### Windows: network share support
-- [ ] Support UNC paths (`\\server\share\...`) that are not mapped to a drive letter. Shares mapped to a drive
-      letter already work.
-  - This is a live bug too: if the user picks a folder in an unmapped network share in the open/save dialog,
-    the dialog returns a UNC path and `getTauriVirtualPath` throws "Invalid Windows path format".
-  - **Design (agreed 2026-12-23, not implemented):** map UNC paths under a reserved `unc` segment, Windows only.
-    - `\\server\share\dir\a.txt` <-> `/tauri/unc/server/share/dir/a.txt`
-    - `\\?\UNC\server\share\a.txt` (long path form) -> `/tauri/unc/server/share/a.txt`
-    - `C:\dir\a.txt` <-> `/tauri/c/dir/a.txt` stays as is.
-    - No collision: in Windows the first segment after `/tauri/` must be a single drive letter, so `unc` is
-      always invalid today. In Linux/Mac `/tauri/unc/...` stays the real folder `/unc/...`.
-  - Changes needed:
-    - `getTauriPlatformPath` and `getTauriVirtualPath` in `src/utils.js` need the `unc` branch both ways. Today
-      the first turns `/tauri/unc/server/...` into `unc:\server\...`.
-    - `/tauri/unc` and `/tauri/unc/server` are virtual levels, not real folders. `stat` must report them as
-      directories (the recursive `mkdirs` walks up and stats each parent). Listing them returns empty or an
-      error. Rename and delete on them are refused like the `/tauri` root.
-    - `readdir('/tauri')` still lists only drive letters, there is no cheap way to enumerate network servers.
-  - Everything below the share should work as Node accepts UNC paths natively. Untested.
-  - Watchers under `/tauri/unc/` may need polling, as change notifications on network shares are often
-    unreliable in Windows. Needs a real share to test.
+- [x] 2026-12-23: UNC paths are mapped under the reserved `unc` segment, Windows only.
+  - `\\server\share\dir\a.txt` <-> `/tauri/unc/server/share/dir/a.txt`. The long path forms
+    `\\?\UNC\server\share\a.txt` and `\\?\c:\dir\a.txt` are accepted by `getTauriVirtualPath`.
+  - No collision: the first segment after `/tauri/` is a single drive letter in Windows. In Linux/Mac
+    `/tauri/unc/...` stays the real folder `/unc/...`.
+  - `/tauri/unc` and `/tauri/unc/server` are virtual dir roots (`fs.isWindowsUNCVirtualDirRoot`). `stat` reports a
+    directory, `readdir` returns an empty list, and mkdir/unlink/rename/copy/watch/readFile/writeFile are refused.
+    `fs.getTauriPlatformPath` returns `\\` and `\\server` for them, but the internal `Utils.getTauriPlatformPath`
+    used for file io throws, as node reads `\\server` as `\server` in the current drive.
+  - The share root `/tauri/unc/server/share` (`fs.isWindowsUNCShareRoot`) cannot be deleted or renamed.
+  - Watcher fix in `src-node/phoenix-fs.js`: chokidar calls the `ignored` function with one leading backslash
+    for UNC paths (`\server\share\dir`), so our filter rejected the watched root and no events arrived.
+  - Tests are in `test/test-unc.browser.js`. The io and watch tests use the admin share of the local drive
+    (`\\localhost\c$\...`) and are skipped if it is not accessible.
+- [ ] Follow ups
+  - Deleting a folder inside a watched network share folder gives no `unlinkDir` event. File add/change/delete
+    and folder add events arrive. Seen with chokidar 3.6 over `\\localhost\c$`, with and without our ignore
+    filter, while node's recursive `fs.watch` did report the delete. The UNC watch test does not assert this
+    event. The native watcher planned for the folder rename bug may fix it, re-check then.
+  - Watchers do not work at all in VirtualBox shared folders, as `\\VBoxSvr\share` or as a mapped drive letter:
+    `fs.watch` throws `EISDIR` and chokidar reports it as an error, so `fs.watchAsync` fails. Other network file
+    systems that have no change notifications will behave the same. A polling fallback (chokidar `usePolling`)
+    would fix it, at a cpu cost for large folders. Not decided.
+  - Watching is only tested over the SMB loopback (`\\localhost\c$`). A share in another machine is untested,
+    Windows can drop change notifications there under load.
+  - `readdir('/tauri')` lists only drive letters and `readdir('/tauri/unc/server')` is empty. Shares of a server
+    could be listed with `net view \\server`. Not done.
+  - Deleting a drive root (`fs.unlink('/tauri/c')`) is not refused, unlike the share root. Found while doing this.
+
+### Electron: file dialogs
+- [ ] The file save as dialog does not work in Electron (reported by the user on 2026-12-23, not investigated,
+      no error details yet). Api: `fs.openTauriFileSaveDialogueAsync` / `fs.showSaveDialog`, implemented by
+      `openElectronFileSaveDialogueAsync` in `src/fslib_electron.js`.
+- [ ] Check the file open and folder open dialogs too: `fs.openTauriFilePickerAsync` with its options
+      (`directory`, `multiple`, `filters`, `defaultPath`).
+- [ ] The dialog apis have no automated tests, as they need user interaction. Decide how to test them.
+- [ ] Check that a path picked in a network share comes back as a `/tauri/unc/...` path.
 
 ### Windows: volumes without a drive letter
 - [ ] Support volumes that have no drive letter and are reachable only as `\\?\Volume{GUID}\`.
