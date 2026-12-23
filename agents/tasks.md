@@ -32,18 +32,34 @@ as a reference, and drop notes that have gone stale.
 - [ ] idb 7 -> 8, iconv-lite 0.6 -> 0.7, workbox-window 4 -> 7, open-cli 7 -> 9
 
 ### Windows: network share support
-- [ ] Support UNC paths (`\\server\share\...`) that are not mapped to a drive letter.
-  - Today `getTauriVirtualPath` rejects anything that does not start with a single drive letter and a colon, and
-    `/tauri/<letter>/...` cannot express a UNC path. Shares mapped to a drive letter already work.
-  - Needs a virtual path scheme for shares, and `getTauriPlatformPath` / `getTauriVirtualPath` to convert both ways.
-  - Decide how shares show up when listing the `/tauri` root, if at all.
+- [ ] Support UNC paths (`\\server\share\...`) that are not mapped to a drive letter. Shares mapped to a drive
+      letter already work.
+  - This is a live bug too: if the user picks a folder in an unmapped network share in the open/save dialog,
+    the dialog returns a UNC path and `getTauriVirtualPath` throws "Invalid Windows path format".
+  - **Design (agreed 2026-12-23, not implemented):** map UNC paths under a reserved `unc` segment, Windows only.
+    - `\\server\share\dir\a.txt` <-> `/tauri/unc/server/share/dir/a.txt`
+    - `\\?\UNC\server\share\a.txt` (long path form) -> `/tauri/unc/server/share/a.txt`
+    - `C:\dir\a.txt` <-> `/tauri/c/dir/a.txt` stays as is.
+    - No collision: in Windows the first segment after `/tauri/` must be a single drive letter, so `unc` is
+      always invalid today. In Linux/Mac `/tauri/unc/...` stays the real folder `/unc/...`.
+  - Changes needed:
+    - `getTauriPlatformPath` and `getTauriVirtualPath` in `src/utils.js` need the `unc` branch both ways. Today
+      the first turns `/tauri/unc/server/...` into `unc:\server\...`.
+    - `/tauri/unc` and `/tauri/unc/server` are virtual levels, not real folders. `stat` must report them as
+      directories (the recursive `mkdirs` walks up and stats each parent). Listing them returns empty or an
+      error. Rename and delete on them are refused like the `/tauri` root.
+    - `readdir('/tauri')` still lists only drive letters, there is no cheap way to enumerate network servers.
+  - Everything below the share should work as Node accepts UNC paths natively. Untested.
+  - Watchers under `/tauri/unc/` may need polling, as change notifications on network shares are often
+    unreliable in Windows. Needs a real share to test.
 
 ### Windows: volumes without a drive letter
 - [ ] Support volumes that have no drive letter and are reachable only as `\\?\Volume{GUID}\`.
   - Drive letters are always a single letter A to Z, so the `/tauri` root lists at most 26 drives and these
     volumes are neither listed nor addressable.
   - Volumes mounted into a folder (for example `C:\Data\Disk2`) already work, as they appear as a normal folder.
-  - Needs a virtual path scheme for volume GUID paths, and a way to enumerate them (drive letter probing and
+  - Same idea as the `unc` design above could be used: `/tauri/volume/{GUID}/...`.
+  - Needs a way to enumerate them (drive letter probing and
     the current PowerShell query do not return them).
 
 ### Windows: drive listing follow ups
@@ -55,8 +71,9 @@ as a reference, and drop notes that have gone stale.
       been green in CI for a while.
 
 ### Tests
-- [ ] Watcher test "tauri watch support multiple watchers concurrently on same dir" timed out once at its 2s
-      limit on Linux (normally about 0.5s). Raise the timeout if it shows up in CI.
+- [ ] Watcher tests timed out at mocha's default 2s in CI on slow runners (ubuntu-latest and windows-11-arm on
+      2026-12-23, different tests each time). The watcher suites now have a 30s timeout. If they still fail,
+      the events are not arriving at all and the watcher itself needs a look.
 
 ## Done
 

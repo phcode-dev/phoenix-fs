@@ -469,15 +469,24 @@ function _setupTests(testType) {
 
 
 describe(`Watcher: Browser virtual fs tests: filer paths`, function () {
+    // watcher events can take seconds to arrive in slow machines/CI. The tests wait up to 10 seconds for each event
+    // themselves, so mocha's default 2 second timeout is too short here.
+    this.timeout(30000);
     _setupTests(TEST_TYPE_FILER);
 });
 
 if(window.__ELECTRON__){
     describe(`Watcher: Browser virtual fs tests: tauri paths`, function () {
+        // watcher events can take seconds to arrive in slow machines/CI. The tests wait up to 10 seconds for each event
+        // themselves, so mocha's default 2 second timeout is too short here.
+        this.timeout(30000);
         _setupTests(TEST_TYPE_TAURI);
     });
 
     describe(`Watcher: Browser virtual fs tests: tauri websocket paths`, function () {
+        // watcher events can take seconds to arrive in slow machines/CI. The tests wait up to 10 seconds for each event
+        // themselves, so mocha's default 2 second timeout is too short here.
+        this.timeout(30000);
         _setupTests(TEST_TYPE_TAURI_WS);
     });
 }
