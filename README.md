@@ -5,7 +5,11 @@ Linux-inspired file system directly within your browser. This library
 brings  Node.js `fs` APIs to the browser.
 
 Phoenix VFS is designed with platform neutrality in mind.
-This ensures that if you use phoenix vfs as your file system layer, then the code written for browser environments works consistently across popular browsers like Chrome, Edge, Firefox, and Safari, as well as native platforms such as Mac, Windows, and Linux (via Tauri).
+This ensures that if you use phoenix vfs as your file system layer, then the code written for browser environments works consistently across popular browsers like Chrome, Edge, Firefox, and Safari, as well as native platforms such as Mac, Windows, and Linux (via Electron or Tauri).
+
+> **Note:** Tauri support is being deprecated. **Electron is the recommended native platform** going forward.
+> The Tauri integration and its tests are kept for existing users for now, but new integrations should use Electron.
+> The `/tauri/` path prefix and the `Tauri` named APIs are retained in Electron for backward compatibility.
 
 The fs lib is available across all browser contexts: the main browser window,
 web workers, shared workers, and service workers.
@@ -20,12 +24,12 @@ Here's a closer look at the Phoenix VFS organization:
 
 - **Fs Access APIs (`/mnt`)**: If your environment supports `fs` access APIs, you'll find them conveniently mounted under the `/mnt` path. use `fs.mountNativeFolder` API to add more platform folders.
 
-- **Tauri APIs Integration**:
+- **Tauri APIs Integration** *(being deprecated, use Electron instead)*:
   - When Tauri APIs are active, you gain direct access to your local machine's file system through the `/tauri/` path.
   - **Windows Example**: `/tauri/c/Program Files/` could represent the C drive's "Program Files" directory.
   - **Linux/macOS Example**: `/tauri/usr/bin/` might be an accessible directory, akin to native paths you'd expect on these platforms.
 
-- **Electron Support**:
+- **Electron Support** *(recommended)*:
   - Electron is also supported using the same `/tauri/` paths for backward compatibility.
   - The APIs work identically in both Electron and Tauri environments.
 
@@ -53,6 +57,7 @@ By adopting Phoenix VFS, you're not just leveraging a file system; you're integr
   * [Development](#development)
   * [Tests in Browser](#tests-in-browser)
     * [Debug Symbols in tests.](#debug-symbols-in-tests)
+  * [Tests in electron](#tests-in-electron)
   * [Tests in tauri](#tests-in-tauri)
     * [Publishing to npm](#publishing-to-npm)
 * [API Docs](#api-docs)
@@ -178,6 +183,8 @@ fs.mountNativeFolder((err, mountPathArray)=>{
 
 ### Usage in Tauri
 
+> **Deprecated:** Tauri support is being deprecated. Electron is the recommended native platform.
+
 Make sure to use tauri with [`withglobaltauri`](https://tauri.app/v1/api/config/#buildconfig.withglobaltauri) option set in tauri config.
 Install the required Tauri plugin by adding the following to your Cargo.toml file:
 ```toml
@@ -267,7 +274,23 @@ By default, tests are run against the release build `test/virtualfs.js`. As it i
 
 If you want to debug the tests with more debug symbols, search for `<script src="virtualfs-debug.js"></script>` in file `test/index.html` and follow steps there.
 
+## Tests in electron
+
+Electron is the recommended native platform. To run the tests in electron on Linux, macOS or Windows:
+
+```bash
+npm install
+npm run build
+# opens the electron test window and keeps it open for debugging
+npm run test-electron
+# or run the tests and quit with the test exit code, as done in CI
+npm run test-electron-ci
+```
+
 ## Tests in tauri
+
+> **Deprecated:** Tauri support is being deprecated. Electron is the recommended native platform,
+> see [Tests in electron](#tests-in-electron).
 Again, Test runs tests against the built artifacts in dist folder.
 To develop tests in tauri, run the following commands: 
 1. First, build the artifacts in the `dist` folder by running:

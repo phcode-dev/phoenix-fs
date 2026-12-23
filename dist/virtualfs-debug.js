@@ -18828,6 +18828,7 @@ var $f1a90a4a391136ce$require$Utils = $659ab4db13967c07$exports.Utils;
 
 var $f1a90a4a391136ce$require$NodeTauriFS = $17476582ace0b2bc$exports.NodeTauriFS;
 const $f1a90a4a391136ce$var$IS_WINDOWS = navigator.userAgent.includes("Windows");
+const $f1a90a4a391136ce$var$IS_MACOS = navigator.userAgent.includes("Macintosh") || navigator.userAgent.includes("Mac OS");
 let $f1a90a4a391136ce$var$preferNodeWs = false, $f1a90a4a391136ce$var$forceNodeWs = false;
 /**
  * Electron IPC strips Error.code during serialization (both main→preload and preload→renderer
@@ -18950,7 +18951,8 @@ function $f1a90a4a391136ce$var$_readDirHelper(entries, path, options, callback, 
     let children = [];
     for (const entry of entries){
         if (!options.withFileTypes) children.push(entry.name);
-        else if (useDummyStats) children.push($f1a90a4a391136ce$require$Utils.createDummyStatObject(`${path}/${entry.name}`, true, $f1a90a4a391136ce$require$Constants.TAURI_DEVICE_NAME));
+        else if (useDummyStats) children.push($f1a90a4a391136ce$require$Utils.createDummyStatObject(`${path}/${entry.name}`, true, $f1a90a4a391136ce$require$Constants.ELECTRON_DEVICE_NAME));
+        else if ($f1a90a4a391136ce$var$IS_MACOS && path === $f1a90a4a391136ce$require$Constants.TAURI_ROOT && entry.name === ".VolumeIcon.icns") continue;
         else children.push($f1a90a4a391136ce$var$_getElectronStat(`${path}/${entry.name}`));
     }
     if (!options.withFileTypes || useDummyStats) callback(null, children);
@@ -18970,9 +18972,15 @@ function $f1a90a4a391136ce$var$_readDirHelper(entries, path, options, callback, 
     }
     if (!globalObject.__ELECTRON__ || $f1a90a4a391136ce$var$forceNodeWs || $f1a90a4a391136ce$var$preferNodeWs && $f1a90a4a391136ce$require$NodeTauriFS.isNodeWSReady()) return $f1a90a4a391136ce$require$NodeTauriFS.readdir(path, options, callback);
     if ($f1a90a4a391136ce$var$IS_WINDOWS && path === $f1a90a4a391136ce$require$Constants.TAURI_ROOT) {
-        // Windows drive listing not supported via Electron IPC fallback
-        // NodeTauriFS should handle this
-        callback(new $f1a90a4a391136ce$require$Errors.ENOSYS("Windows drive listing requires NodeTauriFS"));
+        // In Windows, the root dir lists the available drive letters. Eg. /tauri/c, /tauri/d
+        globalObject.electronFSAPI.getWindowsDrives().then((drives)=>{
+            const entries = (drives || []).map((drive)=>({
+                    name: drive
+                }));
+            $f1a90a4a391136ce$var$_readDirHelper(entries, path, options, callback, true);
+        }).catch((err)=>{
+            callback($f1a90a4a391136ce$var$mapNodeErrorMessage(err, path, "Failed to get drives: "));
+        });
         return;
     }
     const platformPath = $f1a90a4a391136ce$require$Utils.getTauriPlatformPath(path);

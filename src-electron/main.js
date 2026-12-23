@@ -5,6 +5,11 @@ const { registerAppIpcHandlers, terminateAllProcesses } = require('./main-app-ip
 const { registerFsIpcHandlers } = require('./main-fs-ipc');
 const { updateTrustStatus, cleanupTrust } = require('./ipc-security');
 
+// Keep the test renderer running at full speed even if the window is hidden, occluded or not focused.
+app.commandLine.appendSwitch('disable-renderer-backgrounding');
+app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
+app.commandLine.appendSwitch('disable-background-timer-throttling');
+
 let mainWindow;
 
 async function createWindow() {
@@ -14,7 +19,10 @@ async function createWindow() {
         webPreferences: {
             preload: path.join(__dirname, 'preload.js'),
             contextIsolation: true,
-            nodeIntegration: false
+            nodeIntegration: false,
+            // tests are timing sensitive. Chromium throttles timers to 1/sec when the window is
+            // in background/occluded (common in mac/windows CI and remote sessions), which times out tests.
+            backgroundThrottling: false
         },
         icon: path.join(__dirname, '..', 'src-tauri', 'icons', 'icon.png')
     });
