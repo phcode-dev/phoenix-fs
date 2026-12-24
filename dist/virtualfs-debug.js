@@ -18670,9 +18670,8 @@ let $f1a90a4a391136ce$var$preferNodeWs = false, $f1a90a4a391136ce$var$forceNodeW
     options = options || {
         multiple: false
     };
-    if (!options.defaultPath) options.defaultPath = await globalObject.electronFSAPI.documentDir();
     const dialogOptions = {
-        defaultPath: options.defaultPath,
+        defaultPath: options.defaultPath || await globalObject.electronFSAPI.documentDir(),
         title: options.title,
         properties: []
     };
@@ -18686,7 +18685,7 @@ let $f1a90a4a391136ce$var$preferNodeWs = false, $f1a90a4a391136ce$var$forceNodeW
         if (options.multiple) return filePaths.map((p)=>$f1a90a4a391136ce$require$Utils.getTauriVirtualPath(p));
         return $f1a90a4a391136ce$require$Utils.getTauriVirtualPath(filePaths[0]);
     } catch (err) {
-        throw $f1a90a4a391136ce$var$mapNodeErrorMessage(err, options.defaultPath, "Failed to open file picker");
+        throw $f1a90a4a391136ce$var$mapNodeErrorMessage(err, dialogOptions.defaultPath, "Failed to open file picker");
     }
 }
 /**
@@ -18701,9 +18700,8 @@ let $f1a90a4a391136ce$var$preferNodeWs = false, $f1a90a4a391136ce$var$forceNodeW
  */ async function $f1a90a4a391136ce$var$openElectronFileSaveDialogueAsync(options) {
     if (!globalObject.__ELECTRON__ || !globalObject.electronFSAPI) throw new $f1a90a4a391136ce$require$Errors.ENOSYS("File save dialogue is only available in the electron main window.");
     options = options || {};
-    if (!options.defaultPath) options.defaultPath = await globalObject.electronFSAPI.documentDir();
     const dialogOptions = {
-        defaultPath: options.defaultPath,
+        defaultPath: options.defaultPath || await globalObject.electronFSAPI.documentDir(),
         title: options.title
     };
     if (options.filters) dialogOptions.filters = options.filters;
@@ -18712,7 +18710,7 @@ let $f1a90a4a391136ce$var$preferNodeWs = false, $f1a90a4a391136ce$var$forceNodeW
         if (typeof filePath === "string" && filePath) return $f1a90a4a391136ce$require$Utils.getTauriVirtualPath(filePath);
         return null;
     } catch (err) {
-        throw $f1a90a4a391136ce$var$mapNodeErrorMessage(err, options.defaultPath, "Failed to open save dialog");
+        throw $f1a90a4a391136ce$var$mapNodeErrorMessage(err, dialogOptions.defaultPath, "Failed to open save dialog");
     }
 }
 async function $f1a90a4a391136ce$var$_getElectronStat(vfsPath) {

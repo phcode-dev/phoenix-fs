@@ -6,7 +6,7 @@
  * updating the source library. Only add new Phoenix-specific handlers to main-window-ipc.js.
  */
 
-const { app, ipcMain } = require('electron');
+const { app, ipcMain, dialog, BrowserWindow } = require('electron');
 const { spawn } = require('child_process');
 const readline = require('readline');
 const path = require('path');
@@ -39,6 +39,9 @@ function filterCliArgs(args) {
 }
 // Map of instanceId -> { process, terminated }
 const spawnedProcesses = new Map();
+
+const realDialogs = {showOpenDialog: dialog.showOpenDialog, showSaveDialog: dialog.showSaveDialog};
+let mockedDialogCalls = [];
 
 function waitForTrue(fn, timeout) {
     return new Promise((resolve) => {
@@ -160,6 +163,40 @@ function registerAppIpcHandlers() {
     ipcMain.handle('get-app-name', (event) => {
         assertTrusted(event);
         return productName;
+    });
+
+    // Test support for the file dialogs. A native file dialog cannot be driven by an automated test, so the tests
+    // replace the electron dialog functions with ones that record the call and answer with the given responses.
+    // responses: {open: ['platform path', ...], save: 'platform path'}. A missing response means the user cancelled.
+    // Call with no responses to restore the real dialogs.
+    ipcMain.handle('test-mock-dialogs', (event, responses) => {
+        assertTrusted(event);
+        mockedDialogCalls = [];
+        if (!responses) {
+            dialog.showOpenDialog = realDialogs.showOpenDialog;
+            dialog.showSaveDialog = realDialogs.showSaveDialog;
+            return;
+        }
+        function recordCall(type, args) {
+            mockedDialogCalls.push({
+                type,
+                hasParentWindow: args[0] instanceof BrowserWindow,
+                options: args[args.length - 1]
+            });
+        }
+        dialog.showOpenDialog = async (...args) => {
+            recordCall('open', args);
+            return {canceled: !responses.open, filePaths: responses.open || []};
+        };
+        dialog.showSaveDialog = async (...args) => {
+            recordCall('save', args);
+            return {canceled: !responses.save, filePath: responses.save || ''};
+        };
+    });
+
+    ipcMain.handle('test-get-dialog-calls', (event) => {
+        assertTrusted(event);
+        return mockedDialogCalls;
     });
 }
 

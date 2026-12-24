@@ -67,13 +67,19 @@ as a reference, and drop notes that have gone stale.
   - Deleting a drive root (`fs.unlink('/tauri/c')`) is not refused, unlike the share root. Found while doing this.
 
 ### Electron: file dialogs
-- [ ] The file save as dialog does not work in Electron (reported by the user on 2026-12-23, not investigated,
-      no error details yet). Api: `fs.openTauriFileSaveDialogueAsync` / `fs.showSaveDialog`, implemented by
-      `openElectronFileSaveDialogueAsync` in `src/fslib_electron.js`.
-- [ ] Check the file open and folder open dialogs too: `fs.openTauriFilePickerAsync` with its options
-      (`directory`, `multiple`, `filters`, `defaultPath`).
-- [ ] The dialog apis have no automated tests, as they need user interaction. Decide how to test them.
-- [ ] Check that a path picked in a network share comes back as a `/tauri/unc/...` path.
+- [x] 2026-12-24: Save as in Phoenix Code failed with `openElectronFileSaveDialogueAsync is not a function`.
+      Cause: in the released 4.x, `fs.showSaveDialog` called that function on `fileSystemLib`, where it does not
+      exist. Fixed in the v5 branch, `fs.showSaveDialog` now calls `fs.openTauriFileSaveDialogueAsync`. Phoenix
+      Code gets the fix when it moves to v5 of `@phcode/fs`.
+- [x] 2026-12-24: Automated tests for the save, file open and folder open dialogs in `test/test-dialog.browser.js`.
+      The test shell replaces the electron dialog functions with ones that record the call and answer with
+      canned paths (`test-mock-dialogs` in `src-electron/main-app-ipc.js`). Covers the options sent to electron
+      and the paths returned, including network share paths in Windows. Does not cover the native dialog.
+- [x] 2026-12-24: The dialog apis no longer write `defaultPath` into the options object of the caller.
+- [x] 2026-12-24: Save as checked by hand in Phoenix Code (linux) with the v5 build substituted, it works.
+- [ ] Check the file open and folder open native dialogs by hand in Phoenix Code with the v5 build.
+- [ ] `fs.showSaveDialog` in the old Brackets api took `(title, initialPath, proposedNewFilename, callback)`.
+      Ours takes one options object and returns a promise. Check that Phoenix Code calls it that way.
 
 ### Windows: volumes without a drive letter
 - [ ] Support volumes that have no drive letter and are reachable only as `\\?\Volume{GUID}\`.
