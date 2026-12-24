@@ -64,7 +64,7 @@ describe(`test windows network share (UNC) path apis`, function () {
     });
 
     it(`should getTauriVirtualPath throw for invalid network paths`, function () {
-        for(let path of ["\\\\\\share", "\\\\.\\pipe\\x", "\\\\?\\UNC\\", "\\\\?\\Volume{abc}\\x"]) {
+        for(let path of ["\\\\\\share", "\\\\.\\pipe\\x", "\\\\?\\UNC\\", "\\\\?\\GLOBALROOT\\x"]) {
             expectThrowError(()=>{fs.getTauriVirtualPath(path);}, "Invalid Windows path format: " + path);
         }
     });

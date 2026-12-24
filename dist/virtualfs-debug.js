@@ -16874,6 +16874,10 @@ var $983f70f1027f6cfd$exports = {};
     // In windows, network share (UNC) paths like `\\server\share\dir` are mapped under this reserved segment as
     // `/tauri/unc/server/share/dir`. Drive letters are always a single letter, so this never collides with a drive.
     WINDOWS_UNC_SEGMENT: "unc",
+    // In windows, a volume can be addressed by its volume GUID path `\\?\Volume{GUID}\dir`, which is the only way to
+    // reach a volume that has no drive letter. These are mapped under this reserved segment as
+    // `/tauri/volume/GUID/dir`. The GUID is written without the braces.
+    WINDOWS_VOLUME_SEGMENT: "volume",
     BINARY_ENCODING: "binary",
     BYTE_ARRAY_ENCODING: "byte_array",
     WATCH_EVENTS: {
@@ -17349,6 +17353,7 @@ var $659ab4db13967c07$require$Buffer = $kznHi.Buffer;
 var $659ab4db13967c07$require$Constants = $2ef5299e07961cfe$exports.Constants;
 const $659ab4db13967c07$var$TAURI_PATH_PREFIX = $659ab4db13967c07$require$Constants.TAURI_ROOT + "/";
 const $659ab4db13967c07$var$IS_WINDOWS = navigator.userAgent.includes("Windows");
+const $659ab4db13967c07$var$WINDOWS_VOLUME_GUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function $659ab4db13967c07$var$_dateFromMs(ms) {
     if (ms === null || ms === undefined) return null;
     return new Date(Number(ms));
@@ -17569,6 +17574,7 @@ function $659ab4db13967c07$var$splitMetadataAndBuffer(concatenatedBuffer) {
  * Convert Phoenix virtual file system path to platform-specific paths.
  * For Windows, `/tauri/c/d/a.txt` will correspond to `c:\d\a.txt`.
  * For Windows network shares (UNC paths), `/tauri/unc/server/share/a.txt` will correspond to `\\server\share\a.txt`.
+ * For Windows volume GUID paths, `/tauri/volume/GUID/a.txt` will correspond to `\\?\Volume{GUID}\a.txt`.
  * For *nix systems (Linux/Mac/Unix), `/tauri/x/y/a.txt` will correspond to `/x/y/a.txt`.
  *
  * @param {string} phoenixFSPath - The Phoenix virtual file system path to be converted.
@@ -17579,6 +17585,8 @@ function $659ab4db13967c07$var$splitMetadataAndBuffer(concatenatedBuffer) {
  * @example
  * // On a Windows system
  * getTauriPlatformPath('/tauri/c/users/user/a.txt');  // Returns: 'c:\users\user\a.txt'
+ * // volume GUID paths in windows
+ * getTauriPlatformPath('/tauri/volume/GUID/a.txt');  // Returns: '\\?\Volume{GUID}\a.txt'
  * // network share (UNC) paths in windows
  * getTauriPlatformPath('/tauri/unc/server/share/a.txt');  // Returns: '\\server\share\a.txt'
  *
@@ -17598,6 +17606,13 @@ function $659ab4db13967c07$var$splitMetadataAndBuffer(concatenatedBuffer) {
             throw new (0, $ee841df9a5ce9c95$exports.Errors).EINVAL("Invalid Phoenix FS path for windows network share, expected /tauri/unc/server/share: " + phoenixFSPath);
             return `\\\\${parts[1]}\\${parts[2]}\\${parts.slice(3).join("\\")}`;
         }
+        if (parts[0].toLowerCase() === $659ab4db13967c07$require$Constants.WINDOWS_VOLUME_SEGMENT) {
+            // volume GUID path. `/tauri/volume/GUID/dir/a.txt` maps to `\\?\Volume{GUID}\dir\a.txt`
+            if (!parts[1] || !$659ab4db13967c07$var$WINDOWS_VOLUME_GUID_REGEX.test(parts[1])) // `/tauri/volume` is a virtual dir that cannot be used for file system operations.
+            throw new (0, $ee841df9a5ce9c95$exports.Errors).EINVAL("Invalid Phoenix FS path for windows volume, expected /tauri/volume/GUID: " + phoenixFSPath);
+            // the root of the volume needs the trailing slash: `\\?\Volume{GUID}\`
+            return `\\\\?\\Volume{${parts[1]}}\\${parts.slice(2).join("\\")}`;
+        }
         return `${parts[0]}:\\${parts.slice(1).join("\\")}`;
     } else return phoenixFSPath.slice($659ab4db13967c07$require$Constants.TAURI_ROOT.length);
 }
@@ -17614,6 +17629,8 @@ function $659ab4db13967c07$var$splitMetadataAndBuffer(concatenatedBuffer) {
  * @example
  * // On a Windows system
  * getTauriVirtualPath('c:\users\user\a.txt');  // Returns: '/tauri/c/users/user/a.txt'
+ * // volume GUID paths in windows
+ * getTauriVirtualPath('\\?\Volume{GUID}\a.txt');  // Returns: '/tauri/volume/GUID/a.txt'
  * // network share (UNC) paths in windows
  * getTauriVirtualPath('\\server\share\a.txt');  // Returns: '/tauri/unc/server/share/a.txt'
  *
@@ -17623,6 +17640,13 @@ function $659ab4db13967c07$var$splitMetadataAndBuffer(concatenatedBuffer) {
     if ($659ab4db13967c07$var$IS_WINDOWS) {
         // For Windows, we split using both forward and backward slashes because users might use either
         const longUNCPath = /^[\\/]{2}\?[\\/]UNC[\\/](.*)$/i.exec(platformPath); // \\?\UNC\server\share\a.txt
+        // \\?\Volume{GUID}\dir\a.txt
+        const volumePath = /^[\\/]{2}\?[\\/]Volume\{([^}\\/]*)\}(?:[\\/](.*))?$/i.exec(platformPath);
+        if (volumePath) {
+            if (!$659ab4db13967c07$var$WINDOWS_VOLUME_GUID_REGEX.test(volumePath[1])) throw new (0, $ee841df9a5ce9c95$exports.Errors).EINVAL("Invalid Windows volume path format: " + platformPath);
+            const volumeRoot = `${$659ab4db13967c07$require$Constants.TAURI_ROOT}/${$659ab4db13967c07$require$Constants.WINDOWS_VOLUME_SEGMENT}/${volumePath[1]}`;
+            return volumePath[2] === undefined ? volumeRoot : `${volumeRoot}/${volumePath[2].split(/[\\/]/).join("/")}`;
+        }
         const longPath = /^[\\/]{2}\?[\\/](.*)$/.exec(platformPath); // \\?\c:\dir\a.txt
         const uncPath = /^[\\/]{2}([^\\/?.].*)$/.exec(platformPath); // \\server\share\a.txt
         if (/^[\\/]{2}$/.test(platformPath)) // `\\` is the root of all network shares
@@ -17652,12 +17676,17 @@ function $659ab4db13967c07$var$splitMetadataAndBuffer(concatenatedBuffer) {
     }
     return false;
 }
-// returns the path segments after `/tauri/unc` if the given path is a windows network share path, else null.
-function $659ab4db13967c07$var$_getWindowsUNCParts(path) {
+// returns the path segments after `/tauri/<segment>` if the given path is under that reserved windows segment(Eg.
+// `unc` or `volume`), else null.
+function $659ab4db13967c07$var$_getWindowsReservedSegmentParts(path, segment) {
     if (!$659ab4db13967c07$var$IS_WINDOWS || typeof path !== "string" || !path) return null;
     const parts = globalObject.path.normalize(path).split("/").filter((part)=>part);
-    if (parts.length < 2 || `/${parts[0]}` !== $659ab4db13967c07$require$Constants.TAURI_ROOT || parts[1].toLowerCase() !== $659ab4db13967c07$require$Constants.WINDOWS_UNC_SEGMENT) return null;
+    if (parts.length < 2 || `/${parts[0]}` !== $659ab4db13967c07$require$Constants.TAURI_ROOT || parts[1].toLowerCase() !== segment) return null;
     return parts.slice(2);
+}
+// returns the path segments after `/tauri/unc` if the given path is a windows network share path, else null.
+function $659ab4db13967c07$var$_getWindowsUNCParts(path) {
+    return $659ab4db13967c07$var$_getWindowsReservedSegmentParts(path, $659ab4db13967c07$require$Constants.WINDOWS_UNC_SEGMENT);
 }
 /**
  * In windows, `/tauri/unc` and `/tauri/unc/server` are virtual directories that only exist to hold the network
@@ -17675,6 +17704,24 @@ function $659ab4db13967c07$var$_getWindowsUNCParts(path) {
  */ function $659ab4db13967c07$var$isWindowsUNCShareRoot(path) {
     const uncParts = $659ab4db13967c07$var$_getWindowsUNCParts(path);
     return !!uncParts && uncParts.length === 2;
+}
+/**
+ * In windows, `/tauri/volume` is a virtual directory that only exists to hold the volume GUID paths of the form
+ * `/tauri/volume/GUID`. It has no platform path and cannot be modified. Reading it lists the volumes that have
+ * no drive letter.
+ * @param path
+ * @returns {boolean} true if the given path is that virtual directory. Always false in other platforms.
+ */ function $659ab4db13967c07$var$isWindowsVolumeVirtualDirRoot(path) {
+    const volumeParts = $659ab4db13967c07$var$_getWindowsReservedSegmentParts(path, $659ab4db13967c07$require$Constants.WINDOWS_VOLUME_SEGMENT);
+    return !!volumeParts && volumeParts.length === 0;
+}
+/**
+ * Check if the given path is the root of a windows volume addressed by its GUID. Eg. `/tauri/volume/GUID`
+ * @param path
+ * @returns {boolean} Always false in other platforms.
+ */ function $659ab4db13967c07$var$isWindowsVolumeRoot(path) {
+    const volumeParts = $659ab4db13967c07$var$_getWindowsReservedSegmentParts(path, $659ab4db13967c07$require$Constants.WINDOWS_VOLUME_SEGMENT);
+    return !!volumeParts && volumeParts.length === 1;
 }
 /**
  * Check if the given path is '/tauri' folder.
@@ -17695,6 +17742,8 @@ const $659ab4db13967c07$var$Utils = {
     isTauriPath: $659ab4db13967c07$var$isTauriPath,
     isWindowsUNCVirtualDirRoot: $659ab4db13967c07$var$isWindowsUNCVirtualDirRoot,
     isWindowsUNCShareRoot: $659ab4db13967c07$var$isWindowsUNCShareRoot,
+    isWindowsVolumeVirtualDirRoot: $659ab4db13967c07$var$isWindowsVolumeVirtualDirRoot,
+    isWindowsVolumeRoot: $659ab4db13967c07$var$isWindowsVolumeRoot,
     getTauriPlatformPath: $659ab4db13967c07$var$getTauriPlatformPath,
     getTauriVirtualPath: $659ab4db13967c07$var$getTauriVirtualPath,
     validateFileOptions: $659ab4db13967c07$var$validateFileOptions,
@@ -18124,6 +18173,7 @@ const $17476582ace0b2bc$var$WS_COMMAND = {
     LARGE_DATA_SOCKET_ANNOUNCE: "largeDataSock",
     CONTROL_SOCKET_ANNOUNCE: "controlSock",
     GET_WINDOWS_DRIVES: "getWinDrives",
+    GET_WINDOWS_VOLUMES: "getWinVolumes",
     READ_DIR: "readDir",
     STAT: "stat",
     READ_BIN_FILE: "readBinFile",
@@ -18437,9 +18487,28 @@ function $17476582ace0b2bc$var$_readDirWindowsDrives(path, options, callback) {
         callback($17476582ace0b2bc$var$mapNodeTauriErrorMessage(err, path, "Failed to get drives: "));
     });
 }
+// lists the windows volumes that have no drive letter by their GUID
+function $17476582ace0b2bc$var$_readDirWindowsVolumes(path, options, callback) {
+    $17476582ace0b2bc$var$_execCommand($17476582ace0b2bc$var$WS_COMMAND.GET_WINDOWS_VOLUMES).then(({ metadata: metadata })=>{
+        const volumes = metadata.data.volumes;
+        if (!options.withFileTypes) {
+            callback(null, volumes);
+            return;
+        }
+        let entries = [];
+        for (let volume of volumes)entries.push($17476582ace0b2bc$require$Utils.createDummyStatObject(`${path}/${volume}`, true, $17476582ace0b2bc$require$Constants.TAURI_WS_DEVICE_NAME));
+        callback(null, entries);
+    }).catch((err)=>{
+        callback($17476582ace0b2bc$var$mapNodeTauriErrorMessage(err, path, "Failed to get volumes: "));
+    });
+}
 function $17476582ace0b2bc$var$readdir(path, options, callback) {
     if ($17476582ace0b2bc$var$IS_WINDOWS && path === $17476582ace0b2bc$require$Constants.TAURI_ROOT) {
         $17476582ace0b2bc$var$_readDirWindowsDrives(path, options, callback);
+        return;
+    }
+    if ($17476582ace0b2bc$require$Utils.isWindowsVolumeVirtualDirRoot(path)) {
+        $17476582ace0b2bc$var$_readDirWindowsVolumes(path, options, callback);
         return;
     }
     let platformPath = $17476582ace0b2bc$require$Utils.getTauriPlatformPath(path);
@@ -18724,7 +18793,14 @@ function $f1a90a4a391136ce$var$_readDirHelper(entries, path, options, callback, 
         if (!options.withFileTypes) children.push(entry.name);
         else if (useDummyStats) children.push($f1a90a4a391136ce$require$Utils.createDummyStatObject(`${path}/${entry.name}`, true, $f1a90a4a391136ce$require$Constants.ELECTRON_DEVICE_NAME));
         else if ($f1a90a4a391136ce$var$IS_MACOS && path === $f1a90a4a391136ce$require$Constants.TAURI_ROOT && entry.name === ".VolumeIcon.icns") continue;
-        else children.push($f1a90a4a391136ce$var$_getElectronStat(`${path}/${entry.name}`));
+        else {
+            // An entry that is listed, but cannot be read(Eg. `pagefile.sys` in windows, or no permission), should
+            // not fail the whole listing. It is listed with the type that the directory listing gave and no details.
+            const entryPath = `${path}/${entry.name}`;
+            children.push($f1a90a4a391136ce$var$_getElectronStat(entryPath).catch(()=>{
+                return $f1a90a4a391136ce$require$Utils.createDummyStatObject(entryPath, !!entry.isDirectory, $f1a90a4a391136ce$require$Constants.ELECTRON_DEVICE_NAME);
+            }));
+        }
     }
     if (!options.withFileTypes || useDummyStats) callback(null, children);
     else Promise.all(children).then((results)=>{
@@ -18748,6 +18824,23 @@ function $f1a90a4a391136ce$var$_readDirHelper(entries, path, options, callback, 
         return;
     }
     if (!globalObject.__ELECTRON__ || $f1a90a4a391136ce$var$forceNodeWs || $f1a90a4a391136ce$var$preferNodeWs && $f1a90a4a391136ce$require$NodeTauriFS.isNodeWSReady()) return $f1a90a4a391136ce$require$NodeTauriFS.readdir(path, options, callback);
+    if ($f1a90a4a391136ce$require$Utils.isWindowsVolumeVirtualDirRoot(path)) {
+        // `/tauri/volume` lists the volumes that have no drive letter by their GUID. Eg. /tauri/volume/GUID
+        if (!globalObject.electronFSAPI.getWindowsVolumes) {
+            // electron shells that have not added this api yet. The volume paths can still be accessed.
+            callback(null, []);
+            return;
+        }
+        globalObject.electronFSAPI.getWindowsVolumes().then((volumes)=>{
+            const entries = (volumes || []).map((volume)=>({
+                    name: volume
+                }));
+            $f1a90a4a391136ce$var$_readDirHelper(entries, path, options, callback, true);
+        }).catch((err)=>{
+            callback($f1a90a4a391136ce$var$mapNodeErrorMessage(err, path, "Failed to get volumes: "));
+        });
+        return;
+    }
     if ($f1a90a4a391136ce$var$IS_WINDOWS && path === $f1a90a4a391136ce$require$Constants.TAURI_ROOT) {
         // In Windows, the root dir lists the available drive letters. Eg. /tauri/c, /tauri/d
         globalObject.electronFSAPI.getWindowsDrives().then((drives)=>{
@@ -18798,8 +18891,20 @@ function $f1a90a4a391136ce$var$_readDirHelper(entries, path, options, callback, 
  * Retrieves the status of a file or directory.
  */ function $f1a90a4a391136ce$var$stat(path, callback, options = {}) {
     path = globalObject.path.normalize(path);
-    if ($f1a90a4a391136ce$require$Utils.isWindowsUNCVirtualDirRoot(path)) {
+    if ($f1a90a4a391136ce$require$Utils.isWindowsUNCVirtualDirRoot(path) || $f1a90a4a391136ce$require$Utils.isWindowsVolumeVirtualDirRoot(path)) {
         callback(null, $f1a90a4a391136ce$require$Utils.createDummyStatObject(path, true, $f1a90a4a391136ce$require$Constants.ELECTRON_DEVICE_NAME));
+        return;
+    }
+    if ($f1a90a4a391136ce$require$Utils.isWindowsVolumeRoot(path)) {
+        // node cannot stat the root of a volume GUID path(`\\\\?\\Volume{GUID}\\`, fails with EISDIR), but can read
+        // it. So the volume root is a directory if it can be read, or if it is there but we have no access to it.
+        $f1a90a4a391136ce$var$readdir(path, {}, (err)=>{
+            if (err && err.code !== $f1a90a4a391136ce$require$ERR_CODES.ERROR_CODES.EPERM && err.code !== $f1a90a4a391136ce$require$ERR_CODES.ERROR_CODES.EACCES) {
+                callback(err);
+                return;
+            }
+            callback(null, $f1a90a4a391136ce$require$Utils.createDummyStatObject(path, true, $f1a90a4a391136ce$require$Constants.ELECTRON_DEVICE_NAME));
+        });
         return;
     }
     if (!globalObject.__ELECTRON__ || $f1a90a4a391136ce$var$forceNodeWs || $f1a90a4a391136ce$var$preferNodeWs && $f1a90a4a391136ce$require$NodeTauriFS.isNodeWSReady()) return $f1a90a4a391136ce$require$NodeTauriFS.stat(path, callback, options);
@@ -18960,6 +19065,8 @@ const $f1a90a4a391136ce$var$ElectronFS = {
     isTauriSubPath: $f1a90a4a391136ce$require$Utils.isTauriSubPath,
     isWindowsUNCVirtualDirRoot: $f1a90a4a391136ce$require$Utils.isWindowsUNCVirtualDirRoot,
     isWindowsUNCShareRoot: $f1a90a4a391136ce$require$Utils.isWindowsUNCShareRoot,
+    isWindowsVolumeVirtualDirRoot: $f1a90a4a391136ce$require$Utils.isWindowsVolumeVirtualDirRoot,
+    isWindowsVolumeRoot: $f1a90a4a391136ce$require$Utils.isWindowsVolumeRoot,
     getTauriPlatformPath: $f1a90a4a391136ce$require$Utils.getTauriPlatformPath,
     getTauriVirtualPath: $f1a90a4a391136ce$require$Utils.getTauriVirtualPath,
     openElectronFilePickerAsync: $f1a90a4a391136ce$var$openElectronFilePickerAsync,
@@ -19869,8 +19976,16 @@ function $e3f139c5065f0041$var$_ensure_mount_directory() {
     $e3f139c5065f0041$var$fileSystemLib.mkdirs($e3f139c5065f0041$require$Constants.TAURI_ROOT);
     $e3f139c5065f0041$require$NativeFS.refreshMountPoints();
 }
-const $e3f139c5065f0041$var$UNC_VIRTUAL_DIR_MESSAGE = "Windows network share virtual directories /tauri/unc and /tauri/unc/server cannot be modified: ";
-const $e3f139c5065f0041$var$UNC_SHARE_ROOT_MESSAGE = "Windows network share root cannot be modified: ";
+const $e3f139c5065f0041$var$WINDOWS_VIRTUAL_DIR_MESSAGE = "Windows virtual directories /tauri/unc, /tauri/unc/server and /tauri/volume cannot be modified: ";
+const $e3f139c5065f0041$var$WINDOWS_ROOT_MESSAGE = "Windows network share root or volume root cannot be modified: ";
+// In windows, `/tauri/unc`, `/tauri/unc/server` and `/tauri/volume` are virtual dirs that are not in the file system.
+function $e3f139c5065f0041$var$_isWindowsVirtualDirRoot(path) {
+    return $e3f139c5065f0041$require$ElectronFS.isWindowsUNCVirtualDirRoot(path) || $e3f139c5065f0041$require$ElectronFS.isWindowsVolumeVirtualDirRoot(path);
+}
+// In windows, the root of a network share `/tauri/unc/server/share` or of a volume `/tauri/volume/GUID`
+function $e3f139c5065f0041$var$_isWindowsShareOrVolumeRoot(path) {
+    return $e3f139c5065f0041$require$ElectronFS.isWindowsUNCShareRoot(path) || $e3f139c5065f0041$require$ElectronFS.isWindowsVolumeRoot(path);
+}
 function $e3f139c5065f0041$var$_getFirstFunctionIndex(argsArray) {
     for(let i = 0; i < argsArray.length; i++){
         if (typeof argsArray[i] === "function") return i;
@@ -19912,6 +20027,12 @@ const $e3f139c5065f0041$var$fileSystemLib = {
     isWindowsUNCShareRoot: function(path) {
         return $e3f139c5065f0041$require$ElectronFS.isWindowsUNCShareRoot(path);
     },
+    isWindowsVolumeVirtualDirRoot: function(path) {
+        return $e3f139c5065f0041$require$ElectronFS.isWindowsVolumeVirtualDirRoot(path);
+    },
+    isWindowsVolumeRoot: function(path) {
+        return $e3f139c5065f0041$require$ElectronFS.isWindowsVolumeRoot(path);
+    },
     readdir: function(...args) {
         let path = args[0];
         if ($e3f139c5065f0041$require$ElectronFS.isTauriPath(path) || $e3f139c5065f0041$require$ElectronFS.isTauriSubPath(path)) return $e3f139c5065f0041$require$ElectronFS.readdir(...args);
@@ -19930,7 +20051,7 @@ const $e3f139c5065f0041$var$fileSystemLib = {
     },
     readFile: function(...args) {
         let path = args[0];
-        if ($e3f139c5065f0041$require$ElectronFS.isWindowsUNCVirtualDirRoot(path)) {
+        if ($e3f139c5065f0041$var$_isWindowsVirtualDirRoot(path)) {
             const callback = args[$e3f139c5065f0041$var$_getFirstFunctionIndex(args)];
             return callback(new $e3f139c5065f0041$require$Errors.EISDIR("Cannot read a directory as file: " + path, path));
         }
@@ -19954,7 +20075,7 @@ const $e3f139c5065f0041$var$fileSystemLib = {
             args.originalCallback = args[callbackIndex];
             args[callbackIndex] = callbackInterceptor;
         }
-        if ($e3f139c5065f0041$require$ElectronFS.isWindowsUNCVirtualDirRoot(path)) return callbackInterceptor(new $e3f139c5065f0041$require$Errors.EISDIR("Cannot write to a directory: " + path, path));
+        if ($e3f139c5065f0041$var$_isWindowsVirtualDirRoot(path)) return callbackInterceptor(new $e3f139c5065f0041$require$Errors.EISDIR("Cannot write to a directory: " + path, path));
         if ($e3f139c5065f0041$require$ElectronFS.isTauriSubPath(path)) return $e3f139c5065f0041$require$ElectronFS.writeFile(...args);
         $e3f139c5065f0041$var$fileSystemLib.stat(path, (err)=>{
             if (err && err.code === $e3f139c5065f0041$require$ERR_CODES.ERROR_CODES.ENOENT) newFileCreated = true;
@@ -19974,7 +20095,7 @@ const $e3f139c5065f0041$var$fileSystemLib = {
             args.originalCallback = args[callbackIndex];
             args[callbackIndex] = callbackInterceptor;
         }
-        if ($e3f139c5065f0041$require$ElectronFS.isWindowsUNCVirtualDirRoot(path)) return callbackInterceptor(new $e3f139c5065f0041$require$Errors.EPERM($e3f139c5065f0041$var$UNC_VIRTUAL_DIR_MESSAGE + path, path));
+        if ($e3f139c5065f0041$var$_isWindowsVirtualDirRoot(path)) return callbackInterceptor(new $e3f139c5065f0041$require$Errors.EPERM($e3f139c5065f0041$var$WINDOWS_VIRTUAL_DIR_MESSAGE + path, path));
         if ($e3f139c5065f0041$require$ElectronFS.isTauriSubPath(path)) return $e3f139c5065f0041$require$ElectronFS.mkdirs(...args);
         if ($e3f139c5065f0041$require$Mounts.isMountSubPath(path)) return $e3f139c5065f0041$require$NativeFS.mkdir(...args);
         return $e3f139c5065f0041$var$filerLib.fs.mkdir(...args);
@@ -20007,11 +20128,11 @@ const $e3f139c5065f0041$var$fileSystemLib = {
             oldPath,
             newPath
         ]){
-            if ($e3f139c5065f0041$require$ElectronFS.isWindowsUNCVirtualDirRoot(renamePath)) {
-                cb(new $e3f139c5065f0041$require$Errors.EPERM($e3f139c5065f0041$var$UNC_VIRTUAL_DIR_MESSAGE + renamePath, renamePath));
+            if ($e3f139c5065f0041$var$_isWindowsVirtualDirRoot(renamePath)) {
+                cb(new $e3f139c5065f0041$require$Errors.EPERM($e3f139c5065f0041$var$WINDOWS_VIRTUAL_DIR_MESSAGE + renamePath, renamePath));
                 return;
-            } else if ($e3f139c5065f0041$require$ElectronFS.isWindowsUNCShareRoot(renamePath)) {
-                cb(new $e3f139c5065f0041$require$Errors.EPERM($e3f139c5065f0041$var$UNC_SHARE_ROOT_MESSAGE + renamePath, renamePath));
+            } else if ($e3f139c5065f0041$var$_isWindowsShareOrVolumeRoot(renamePath)) {
+                cb(new $e3f139c5065f0041$require$Errors.EPERM($e3f139c5065f0041$var$WINDOWS_ROOT_MESSAGE + renamePath, renamePath));
                 return;
             }
         }
@@ -20042,11 +20163,11 @@ const $e3f139c5065f0041$var$fileSystemLib = {
         if ($e3f139c5065f0041$require$Mounts.isMountPath(path) || $e3f139c5065f0041$require$ElectronFS.isTauriPath(path)) {
             callbackInterceptor(new $e3f139c5065f0041$require$Errors.EPERM("Mount root directory cannot be deleted."));
             return;
-        } else if ($e3f139c5065f0041$require$ElectronFS.isWindowsUNCVirtualDirRoot(path)) {
-            callbackInterceptor(new $e3f139c5065f0041$require$Errors.EPERM($e3f139c5065f0041$var$UNC_VIRTUAL_DIR_MESSAGE + path, path));
+        } else if ($e3f139c5065f0041$var$_isWindowsVirtualDirRoot(path)) {
+            callbackInterceptor(new $e3f139c5065f0041$require$Errors.EPERM($e3f139c5065f0041$var$WINDOWS_VIRTUAL_DIR_MESSAGE + path, path));
             return;
-        } else if ($e3f139c5065f0041$require$ElectronFS.isWindowsUNCShareRoot(path)) {
-            callbackInterceptor(new $e3f139c5065f0041$require$Errors.EPERM($e3f139c5065f0041$var$UNC_SHARE_ROOT_MESSAGE + path, path));
+        } else if ($e3f139c5065f0041$var$_isWindowsShareOrVolumeRoot(path)) {
+            callbackInterceptor(new $e3f139c5065f0041$require$Errors.EPERM($e3f139c5065f0041$var$WINDOWS_ROOT_MESSAGE + path, path));
             return;
         } else if ($e3f139c5065f0041$require$ElectronFS.isTauriSubPath(path)) return $e3f139c5065f0041$require$ElectronFS.unlink(path, callbackInterceptor);
         $e3f139c5065f0041$var$fileSystemLib.stat(path, (err, stat)=>{
@@ -20079,8 +20200,8 @@ const $e3f139c5065f0041$var$fileSystemLib = {
         for (const copyPath of [
             src,
             dst
-        ])if ($e3f139c5065f0041$require$ElectronFS.isWindowsUNCVirtualDirRoot(copyPath)) {
-            cb(new $e3f139c5065f0041$require$Errors.EPERM($e3f139c5065f0041$var$UNC_VIRTUAL_DIR_MESSAGE + copyPath, copyPath));
+        ])if ($e3f139c5065f0041$var$_isWindowsVirtualDirRoot(copyPath)) {
+            cb(new $e3f139c5065f0041$require$Errors.EPERM($e3f139c5065f0041$var$WINDOWS_VIRTUAL_DIR_MESSAGE + copyPath, copyPath));
             return;
         }
         // we have two implementation here even though the globalCopy fn is capable of copying anywhere. Native has its
@@ -20099,7 +20220,7 @@ const $e3f139c5065f0041$var$fileSystemLib = {
     },
     watchAsync: function(path, gitIgnorePaths = "") {
         if ($e3f139c5065f0041$require$ElectronFS.isTauriPath(path)) throw new $e3f139c5065f0041$require$Errors.EPERM("Cannot watch root directory!", path);
-        else if ($e3f139c5065f0041$require$ElectronFS.isWindowsUNCVirtualDirRoot(path)) throw new $e3f139c5065f0041$require$Errors.EPERM("Cannot watch windows network share virtual directory!", path);
+        else if ($e3f139c5065f0041$var$_isWindowsVirtualDirRoot(path)) throw new $e3f139c5065f0041$require$Errors.EPERM("Cannot watch windows virtual directory!", path);
         else if ($e3f139c5065f0041$require$ElectronFS.isTauriSubPath(path)) return $e3f139c5065f0041$require$NodeTauriFS.watchAsync(path, gitIgnorePaths);
         return $e3f139c5065f0041$require$FsWatch.watchAsync(path, gitIgnorePaths);
     },
@@ -20127,7 +20248,7 @@ const $e3f139c5065f0041$var$fileSystemLib = {
         // Do Nothing
         };
         if (!recursive) $e3f139c5065f0041$var$fileSystemLib.mkdir(path, mode, callback);
-        else if ($e3f139c5065f0041$require$ElectronFS.isWindowsUNCVirtualDirRoot(path)) callback(new $e3f139c5065f0041$require$Errors.EPERM($e3f139c5065f0041$var$UNC_VIRTUAL_DIR_MESSAGE + path, path));
+        else if ($e3f139c5065f0041$var$_isWindowsVirtualDirRoot(path)) callback(new $e3f139c5065f0041$require$Errors.EPERM($e3f139c5065f0041$var$WINDOWS_VIRTUAL_DIR_MESSAGE + path, path));
         else if ($e3f139c5065f0041$require$ElectronFS.isTauriSubPath(path)) return $e3f139c5065f0041$require$ElectronFS.mkdirs(path, mode, true, callback);
         else $e3f139c5065f0041$var$_mkdir_p($e3f139c5065f0041$var$fileSystemLib, path, mode, callback);
     },

@@ -27,7 +27,10 @@ contextBridge.exposeInMainWorld('electronAppAPI', {
 
     // Test support: replace the native file dialogs with canned responses and read back the calls made to them.
     mockDialogs: (responses) => ipcRenderer.invoke('test-mock-dialogs', responses),
-    getDialogCalls: () => ipcRenderer.invoke('test-get-dialog-calls')
+    getDialogCalls: () => ipcRenderer.invoke('test-get-dialog-calls'),
+
+    // Test support: the volume GUID path of a windows drive. Eg. `C:\\` gives `\\\\?\\Volume{GUID}\\`
+    getVolumeGUIDPath: (driveRoot) => ipcRenderer.invoke('test-get-volume-guid-path', driveRoot)
 });
 
 // the electronFSAPI is the fn that you need to copy to your election app impl for the fs to work.
@@ -41,6 +44,7 @@ contextBridge.exposeInMainWorld('electronFSAPI', {
     tempDir: () => ipcRenderer.invoke('get-temp-dir'),
     appLocalDataDir: () => ipcRenderer.invoke('get-app-data-dir'),
     getWindowsDrives: () => ipcRenderer.invoke('get-windows-drives'),
+    getWindowsVolumes: () => ipcRenderer.invoke('get-windows-volumes'),
     showOpenDialog: (options) => ipcRenderer.invoke('show-open-dialog', options),
     showSaveDialog: (options) => ipcRenderer.invoke('show-save-dialog', options),
 

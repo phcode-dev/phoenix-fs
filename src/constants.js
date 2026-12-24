@@ -35,6 +35,10 @@ const Constants = {
     // In windows, network share (UNC) paths like `\\server\share\dir` are mapped under this reserved segment as
     // `/tauri/unc/server/share/dir`. Drive letters are always a single letter, so this never collides with a drive.
     WINDOWS_UNC_SEGMENT: "unc",
+    // In windows, a volume can be addressed by its volume GUID path `\\?\Volume{GUID}\dir`, which is the only way to
+    // reach a volume that has no drive letter. These are mapped under this reserved segment as
+    // `/tauri/volume/GUID/dir`. The GUID is written without the braces.
+    WINDOWS_VOLUME_SEGMENT: "volume",
     BINARY_ENCODING: "binary",
     BYTE_ARRAY_ENCODING: "byte_array",
     WATCH_EVENTS: {

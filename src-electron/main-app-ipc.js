@@ -7,7 +7,7 @@
  */
 
 const { app, ipcMain, dialog, BrowserWindow } = require('electron');
-const { spawn } = require('child_process');
+const { spawn, execFile } = require('child_process');
 const readline = require('readline');
 const path = require('path');
 const { productName } = require('./config');
@@ -192,6 +192,23 @@ function registerAppIpcHandlers() {
             recordCall('save', args);
             return {canceled: !responses.save, filePath: responses.save || ''};
         };
+    });
+
+    // Test support for windows volume GUID paths. Gives the volume GUID path of a drive.
+    // Eg. `C:\\` gives `\\\\?\\Volume{5546ef49-64fd-4283-9665-20a241361d81}\\`. null if it cannot be found.
+    ipcMain.handle('test-get-volume-guid-path', (event, driveRoot) => {
+        assertTrusted(event);
+        return new Promise((resolve) => {
+            if (process.platform !== 'win32' || !/^[A-Za-z]:\\$/.test(driveRoot)) {
+                resolve(null);
+                return;
+            }
+            const mountvolPath = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'mountvol.exe');
+            execFile(mountvolPath, [driveRoot, '/L'], {windowsHide: true, timeout: 10000}, (err, stdout) => {
+                const match = /\\\\\?\\Volume\{[0-9a-fA-F-]+\}\\/.exec(String(stdout));
+                resolve(err || !match ? null : match[0]);
+            });
+        });
     });
 
     ipcMain.handle('test-get-dialog-calls', (event) => {

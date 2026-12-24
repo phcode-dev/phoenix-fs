@@ -176,6 +176,43 @@ async function _getWindowsDriveLetters() {
     return [...drives];
 }
 
+const MOUNTVOL_TIMEOUT_MS = 10000;
+
+/**
+ * Lists the GUIDs of the volumes that have no drive letter and are not mounted into any folder, with
+ * `mountvol`. Such volumes can only be reached with a volume GUID path: `\\?\Volume{GUID}\`.
+ * mountvol prints each volume followed by its mount points, or by a (localized) message if it has none:
+ *     \\?\Volume{5546ef49-64fd-4283-9665-20a241361d81}\
+ *         C:\
+ *     \\?\Volume{fec5e6ef-5d97-4c7f-bbd7-5e01dd707c28}\
+ *         *** NO MOUNT POINTS ***
+ * It works without elevation and took about 40ms.
+ * @returns {Promise<string[]>} volume GUIDs without the braces
+ */
+function _getWindowsVolumesWithoutMountPoints() {
+    return new Promise((resolve, reject) => {
+        const mountvolPath = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'mountvol.exe');
+        execFile(mountvolPath, [], {windowsHide: true, timeout: MOUNTVOL_TIMEOUT_MS}, (err, stdout) => {
+            if (err) {
+                reject(err);
+                return;
+            }
+            const volumes = [];
+            let currentVolume = null;
+            for (const line of String(stdout).split(/\r?\n/)) {
+                const volumeMatch = /^\s*\\\\\?\\Volume\{([0-9a-fA-F-]+)\}\\\s*$/.exec(line);
+                if (volumeMatch) {
+                    currentVolume = {guid: volumeMatch[1], hasMountPoint: false};
+                    volumes.push(currentVolume);
+                } else if (currentVolume && /^\s+[A-Za-z]:\\/.test(line)) {
+                    currentVolume.hasMountPoint = true;
+                }
+            }
+            resolve(volumes.filter(volume => !volume.hasMountPoint).map(volume => volume.guid));
+        });
+    });
+}
+
 function registerFsIpcHandlers() {
     // Directory APIs
     ipcMain.handle('get-documents-dir', (event) => {
@@ -209,6 +246,14 @@ function registerFsIpcHandlers() {
         }
         const drives = await _getWindowsDriveLetters();
         return drives.length > 0 ? drives : null;
+    });
+
+    ipcMain.handle('get-windows-volumes', async (event) => {
+        assertTrusted(event);
+        if (process.platform !== 'win32') {
+            return [];
+        }
+        return _getWindowsVolumesWithoutMountPoints();
     });
 
     // Dialogs

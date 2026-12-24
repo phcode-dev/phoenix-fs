@@ -30,6 +30,8 @@ Here's a closer look at the Phoenix VFS organization:
   - **Windows Example**: `/tauri/c/Program Files/` could represent the C drive's "Program Files" directory.
   - **Windows network share Example**: `/tauri/unc/server/share/docs/` represents the network (UNC) path
     `\\server\share\docs\`. See [Windows network shares](#windows-network-shares-tauriunc).
+  - **Windows volume without a drive letter Example**: `/tauri/volume/GUID/docs/` represents the volume GUID path
+    `\\?\Volume{GUID}\docs\`. See [Windows volumes without a drive letter](#windows-volumes-without-a-drive-letter-taurivolume).
   - **Linux/macOS Example**: `/tauri/usr/bin/` might be an accessible directory, akin to native paths you'd expect on these platforms.
 
 - **Node Websocket Connector Integration**:
@@ -91,6 +93,7 @@ By adopting Phoenix VFS, you're not just leveraging a file system; you're integr
     * [Throws](#throws-1)
     * [Example](#example)
   * [Windows network shares (`/tauri/unc`)](#windows-network-shares-tauriunc)
+  * [Windows volumes without a drive letter (`/tauri/volume`)](#windows-volumes-without-a-drive-letter-taurivolume)
   * [`fs.mkdir(path, mode?, callback?)` function](#fsmkdirpath-mode-callback-function)
   * [`fs.mkdirs(path, mode?, recursive?, callback?)` function](#fsmkdirspath-mode-recursive-callback-function)
   * [`fs.readdir(path, options?, callback)` function](#fsreaddirpath-options-callback-function)
@@ -546,6 +549,7 @@ Convert Phoenix virtual file system path to platform-specific paths.
 
 - For Windows, `/tauri/c/d/a.txt` will correspond to `c:\d\a.txt`.
 - For Windows network shares, `/tauri/unc/server/share/a.txt` will correspond to `\\server\share\a.txt`.
+- For Windows volume GUID paths, `/tauri/volume/GUID/a.txt` will correspond to `\\?\Volume{GUID}\a.txt`.
 - For *nix systems (Linux/Mac/Unix), `/tauri/x/y/a.txt` will correspond to `/x/y/a.txt`.
 
 ### Parameters
@@ -567,6 +571,8 @@ On a Windows system:
 fs.getTauriPlatformPath('/tauri/c/users/user/a.txt');  // Returns: 'c:\users\user\a.txt'
 fs.getTauriPlatformPath('/tauri/unc/server/share/a.txt');  // Returns: '\\server\share\a.txt'
 fs.getTauriPlatformPath('/tauri/unc/server');  // Returns: '\\server'
+fs.getTauriPlatformPath('/tauri/volume/5546ef49-64fd-4283-9665-20a241361d81/a.txt');
+// Returns: '\\?\Volume{5546ef49-64fd-4283-9665-20a241361d81}\a.txt'
 ```
 
 On a *nix system:
@@ -581,6 +587,7 @@ Converts platform-specific native paths to Phoenix virtual file system path.
 - For Windows: `c:\d\a.txt` will be translated to `/tauri/c/d/a.txt`.
 - For Windows network shares: `\\server\share\a.txt` will be translated to `/tauri/unc/server/share/a.txt`.
   The long path forms `\\?\UNC\server\share\a.txt` and `\\?\c:\d\a.txt` are also accepted.
+- For Windows volume GUID paths: `\\?\Volume{GUID}\a.txt` will be translated to `/tauri/volume/GUID/a.txt`.
 - For *nix systems (Linux/Mac/Unix): `/x/y/a.txt` will be translated to `/tauri/x/y/a.txt`.
 
 ### Parameters
@@ -630,6 +637,32 @@ Returns `true` if the path is `/tauri/unc` or `/tauri/unc/server` in Windows. Al
 ### `fs.isWindowsUNCShareRoot(path)` function
 Returns `true` if the path is a network share root like `/tauri/unc/server/share` in Windows. Always `false` in
 other platforms.
+
+## Windows volumes without a drive letter (`/tauri/volume`)
+
+In Windows, a volume that has no drive letter and is not mounted into a folder can only be reached with its
+volume GUID path `\\?\Volume{GUID}\`. These are available under the reserved `/tauri/volume/` path, with the GUID
+written without the braces. `\\?\Volume{5546ef49-64fd-4283-9665-20a241361d81}\dir\a.txt` is
+`/tauri/volume/5546ef49-64fd-4283-9665-20a241361d81/dir/a.txt`. In other platforms `/tauri/volume` is the normal
+folder `/volume`.
+
+- `fs.readdir('/tauri/volume')` lists the GUIDs of the volumes that have no drive letter and no folder mount
+  point. These are usually system volumes like the EFI and recovery partitions, which may not be readable.
+- Any volume can be addressed by its GUID, including the ones that have a drive letter. Those are not listed.
+- The file read, write, list, rename, copy and delete apis work on paths inside a volume
+  (`/tauri/volume/GUID/...`). `fs.watchAsync` does not report any change events in these paths yet.
+- `/tauri/volume` is a virtual directory root. `fs.stat` reports it as a directory. It cannot be created, deleted,
+  renamed, copied or watched (`EPERM`).
+- The volume root `/tauri/volume/GUID` cannot be deleted or renamed (`EPERM`).
+- `fs.readdir('/tauri')` lists only the drive letters.
+- In Electron, listing `/tauri/volume` needs the `getWindowsVolumes` api in `electronFSAPI`
+  (See `src-electron/preload.js` and `src-electron/main-fs-ipc.js`). Without it the list is empty.
+
+### `fs.isWindowsVolumeVirtualDirRoot(path)` function
+Returns `true` if the path is `/tauri/volume` in Windows. Always `false` in other platforms.
+
+### `fs.isWindowsVolumeRoot(path)` function
+Returns `true` if the path is a volume root like `/tauri/volume/GUID` in Windows. Always `false` in other platforms.
 
 ## `fs.mkdir(path, mode?, callback?)` function
 
@@ -693,7 +726,9 @@ entries of a directory as an array of strings (filenames, directory names, or sy
 
 - **path** (string): The path to the directory that needs to be read.
 - **options** (Object, optional): Options for reading the directory.
-  - **withFileTypes** (boolean, default: `false`): Set to `true` to return stats of each content file/dir.
+  - **withFileTypes** (boolean, default: `false`): Set to `true` to return stats of each content file/dir. In `/tauri`
+    paths, an entry that is listed but cannot be read (Eg. `pagefile.sys` in Windows, or no permission) does not
+    fail the listing. It is returned with its type and no other details (size `0`, no times).
 - **callback** (function): A callback function to execute once the directory is read. This function gets two arguments: (err, entries). `err` will be set if an error occurred during reading. `entries` is an array of file names or fs stat objects.
 
 ### Examples

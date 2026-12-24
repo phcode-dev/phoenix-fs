@@ -8,6 +8,9 @@ as a reference, and drop notes that have gone stale.
 
 ## Open
 
+Order agreed on 2026-12-24: volumes without a drive letter, then major dependency upgrades, then release 5.0.0
+to npm, then the watcher change (unblocks Phoenix Code development). The rest comes after.
+
 ### Release 5.0.0
 - [ ] Merge PR #87 (branch `x`) into `main`. All checks were green on commit `819f44b` (2026-12-23).
 - [ ] Publish `@phcode/fs` 5.0.0 to npm. Run `npm run remove-postinstall` before `npm publish`.
@@ -66,29 +69,27 @@ as a reference, and drop notes that have gone stale.
     could be listed with `net view \\server`. Not done.
   - Deleting a drive root (`fs.unlink('/tauri/c')`) is not refused, unlike the share root. Found while doing this.
 
-### Electron: file dialogs
-- [x] 2026-12-24: Save as in Phoenix Code failed with `openElectronFileSaveDialogueAsync is not a function`.
-      Cause: in the released 4.x, `fs.showSaveDialog` called that function on `fileSystemLib`, where it does not
-      exist. Fixed in the v5 branch, `fs.showSaveDialog` now calls `fs.openTauriFileSaveDialogueAsync`. Phoenix
-      Code gets the fix when it moves to v5 of `@phcode/fs`.
-- [x] 2026-12-24: Automated tests for the save, file open and folder open dialogs in `test/test-dialog.browser.js`.
-      The test shell replaces the electron dialog functions with ones that record the call and answer with
-      canned paths (`test-mock-dialogs` in `src-electron/main-app-ipc.js`). Covers the options sent to electron
-      and the paths returned, including network share paths in Windows. Does not cover the native dialog.
-- [x] 2026-12-24: The dialog apis no longer write `defaultPath` into the options object of the caller.
-- [x] 2026-12-24: Save as checked by hand in Phoenix Code (linux) with the v5 build substituted, it works.
-- [ ] Check the file open and folder open native dialogs by hand in Phoenix Code with the v5 build.
-- [ ] `fs.showSaveDialog` in the old Brackets api took `(title, initialPath, proposedNewFilename, callback)`.
-      Ours takes one options object and returns a promise. Check that Phoenix Code calls it that way.
-
 ### Windows: volumes without a drive letter
-- [ ] Support volumes that have no drive letter and are reachable only as `\\?\Volume{GUID}\`.
-  - Drive letters are always a single letter A to Z, so the `/tauri` root lists at most 26 drives and these
-    volumes are neither listed nor addressable.
-  - Volumes mounted into a folder (for example `C:\Data\Disk2`) already work, as they appear as a normal folder.
-  - Same idea as the `unc` design above could be used: `/tauri/volume/{GUID}/...`.
-  - Needs a way to enumerate them (drive letter probing and
-    the current PowerShell query do not return them).
+`\\?\Volume{GUID}\dir` maps to `/tauri/volume/GUID/dir`, GUID without the braces. Same idea as `/tauri/unc`.
+- [x] 2026-12-24: Path conversion both ways, `fs.isWindowsVolumeVirtualDirRoot` (`/tauri/volume`) and
+      `fs.isWindowsVolumeRoot` (`/tauri/volume/GUID`), the same guards as the network share roots, README.
+- [x] 2026-12-24: `fs.readdir('/tauri/volume')` lists the volumes that have no drive letter and no folder mount
+      point, read with `mountvol` (about 40ms, works without elevation, parsed without relying on the localized
+      "no mount points" text). New electron api `getWindowsVolumes` and node ws command `getWinVolumes`.
+      `/tauri` still lists only the drive letters, as these volumes are mostly EFI and recovery partitions.
+- [x] 2026-12-24: node cannot stat the volume root (`EISDIR`), so its stat is answered by reading it.
+- [x] 2026-12-24: Tests in `test/test-volume.browser.js` use the volume GUID path of the drive that has the app
+      data dir, as there may be no writable volume without a drive letter.
+- [ ] Phoenix desktop needs the `getWindowsVolumes` api in its electron shell for the listing to work. The list
+      is empty without it, the paths still work.
+- [ ] `fs.watchAsync` gives no events in volume GUID paths. chokidar turns the path into `/?/Volume{GUID}/...`
+      and never reports anything. To be handled with the watcher change.
+- [x] 2026-12-24: `fs.readdir` with `withFileTypes` failed as a whole if one entry could not be read, which
+      happened for the root of the system drive (Eg. `pagefile.sys`, `EPERM`), for `/tauri/c` as well as for the
+      volume path. Such entries are now listed with the type the directory listing gave and no other details
+      (size 0, no times). Done in both backends.
+- [ ] Not tested against a real writable volume without a drive letter. The two on the Windows VM are system
+      partitions, one could be listed and the other gave `EPERM`.
 
 ### Windows: drive listing follow ups
 - [ ] Check `fsutil fsinfo drives` on Windows 11, Windows Server, ARM64 and a non-English Windows. Only tested on
@@ -121,3 +122,10 @@ as a reference, and drop notes that have gone stale.
       fsutil is left running for up to 20s and its response is cached for the next calls. Done in both
       `src-electron/main-fs-ipc.js` and `src-node/phoenix-fs.js`. Replaced the PowerShell query that took 2.8s to
       5.6s on the first call in CI; fsutil took about 40ms on the Windows VM.
+- [x] 2026-12-24: Electron file dialogs. Save as in Phoenix Code failed with `openElectronFileSaveDialogueAsync
+      is not a function`: in the released 4.x `fs.showSaveDialog` called it on the wrong object. Fixed in v5.
+      Automated tests in `test/test-dialog.browser.js`, the test shell replaces the electron dialog functions
+      with ones that answer with canned paths (`test-mock-dialogs` in `src-electron/main-app-ipc.js`), so the
+      native dialog itself is not covered. Save as, file open and folder open were checked by hand in Phoenix
+      Code (linux) with the v5 build. Phoenix Code calls `fs.showSaveDialog({title, defaultPath})` and uses the
+      promise, which is what v5 provides.
