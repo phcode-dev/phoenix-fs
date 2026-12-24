@@ -122,14 +122,16 @@ function _filerReaddir(path, options, callback) {
         callback = options;
         options = {};
     }
-    const readdirMode = Utils.getReaddirMode(options);
-    if(!readdirMode.withFileStats && !readdirMode.withFileTypes) {
+    const withFileStats = !!(options && options.withFileStats),
+        withFileTypes = !!(options && options.withFileTypes);
+    if(!withFileStats && !withFileTypes) {
         return filerLib.fs.readdir(path, options, callback);
     }
     const filerOptions = Object.assign({}, options, {withFileTypes: true});
     delete filerOptions.withFileStats;
     return filerLib.fs.readdir(path, filerOptions, (err, stats) => {
-        if(err || readdirMode.withFileStats) {
+        if(err || withFileStats) {
+            // stats are returned if both options are given
             callback(err, stats);
             return;
         }

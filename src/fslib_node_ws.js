@@ -388,20 +388,16 @@ function _readDirWindowsDrives(path, options, callback) {
     _execCommand(WS_COMMAND.GET_WINDOWS_DRIVES)
         .then(({metadata})=>{
             const drives = metadata.data.drives;
-            const readdirMode = Utils.getReaddirMode(options);
-            if(readdirMode.withFileTypes) {
+            // withFileStats is checked first, so that stats are returned if both options are given.
+            if(options.withFileStats) {
+                callback(null, drives.map(drive => {
+                    return Utils.createDummyStatObject(`${path}/${drive}`, true, Constants.TAURI_WS_DEVICE_NAME);
+                }));
+            } else if(options.withFileTypes) {
                 callback(null, drives.map(drive => Utils.createDirent(path, drive, Constants.NODE_TYPE_DIRECTORY)));
-                return;
-            }
-            if(!readdirMode.withFileStats) {
+            } else {
                 callback(null, drives);
-                return;
             }
-            let entries = [];
-            for(let drive of drives) {
-                entries.push(Utils.createDummyStatObject(`${path}/${drive}`, true, Constants.TAURI_WS_DEVICE_NAME));
-            }
-            callback(null, entries);
         })
         .catch((err)=>{
             callback(mapNodeTauriErrorMessage(err, path, 'Failed to get drives: '));
@@ -413,20 +409,16 @@ function _readDirWindowsVolumes(path, options, callback) {
     _execCommand(WS_COMMAND.GET_WINDOWS_VOLUMES)
         .then(({metadata})=>{
             const volumes = metadata.data.volumes;
-            const readdirMode = Utils.getReaddirMode(options);
-            if(readdirMode.withFileTypes) {
+            // withFileStats is checked first, so that stats are returned if both options are given.
+            if(options.withFileStats) {
+                callback(null, volumes.map(volume => {
+                    return Utils.createDummyStatObject(`${path}/${volume}`, true, Constants.TAURI_WS_DEVICE_NAME);
+                }));
+            } else if(options.withFileTypes) {
                 callback(null, volumes.map(volume => Utils.createDirent(path, volume, Constants.NODE_TYPE_DIRECTORY)));
-                return;
-            }
-            if(!readdirMode.withFileStats) {
+            } else {
                 callback(null, volumes);
-                return;
             }
-            let entries = [];
-            for(let volume of volumes) {
-                entries.push(Utils.createDummyStatObject(`${path}/${volume}`, true, Constants.TAURI_WS_DEVICE_NAME));
-            }
-            callback(null, entries);
         })
         .catch((err)=>{
             callback(mapNodeTauriErrorMessage(err, path, 'Failed to get volumes: '));

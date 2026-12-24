@@ -179,15 +179,15 @@ async function _getElectronStat(vfsPath) {
 }
 
 function _readDirHelper(entries, path, options, callback, useDummyStats) {
-    const readdirMode = Utils.getReaddirMode(options);
+    // withFileStats is checked first, so that stats are returned if both options are given.
     let children = [];
     for (const entry of entries) {
-        if (readdirMode.withFileTypes) {
+        if (!options.withFileStats && options.withFileTypes) {
             // only the name and type that the directory listing itself gave. Virtual roots have only directories.
             children.push(useDummyStats ?
                 Utils.createDirent(path, entry.name, Constants.NODE_TYPE_DIRECTORY) :
                 Utils.createDirentFromFlags(path, entry.name, entry));
-        } else if (!readdirMode.withFileStats) {
+        } else if (!options.withFileStats) {
             children.push(entry.name);
         } else if (useDummyStats) {
             children.push(Utils.createDummyStatObject(`${path}/${entry.name}`, true, Constants.ELECTRON_DEVICE_NAME));
@@ -204,7 +204,7 @@ function _readDirHelper(entries, path, options, callback, useDummyStats) {
             }));
         }
     }
-    if (!readdirMode.withFileStats || useDummyStats) {
+    if (!options.withFileStats || useDummyStats) {
         callback(null, children);
     } else {
         Promise.all(children)
