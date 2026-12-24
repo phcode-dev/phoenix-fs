@@ -35,6 +35,7 @@ const WS_COMMAND = {
     LARGE_DATA_SOCKET_ANNOUNCE: "largeDataSock",
     CONTROL_SOCKET_ANNOUNCE: "controlSock",
     GET_WINDOWS_DRIVES: "getWinDrives",
+    GET_WINDOWS_VOLUMES: "getWinVolumes",
     READ_DIR: "readDir",
     STAT: "stat",
     READ_BIN_FILE: "readBinFile",
@@ -397,9 +398,33 @@ function _readDirWindowsDrives(path, options, callback) {
         });
 }
 
+// lists the windows volumes that have no drive letter by their GUID
+function _readDirWindowsVolumes(path, options, callback) {
+    _execCommand(WS_COMMAND.GET_WINDOWS_VOLUMES)
+        .then(({metadata})=>{
+            const volumes = metadata.data.volumes;
+            if(!options.withFileTypes) {
+                callback(null, volumes);
+                return;
+            }
+            let entries = [];
+            for(let volume of volumes) {
+                entries.push(Utils.createDummyStatObject(`${path}/${volume}`, true, Constants.TAURI_WS_DEVICE_NAME));
+            }
+            callback(null, entries);
+        })
+        .catch((err)=>{
+            callback(mapNodeTauriErrorMessage(err, path, 'Failed to get volumes: '));
+        });
+}
+
 function readdir(path, options, callback) {
     if(IS_WINDOWS && path === Constants.TAURI_ROOT){
         _readDirWindowsDrives(path, options, callback);
+        return;
+    }
+    if(Utils.isWindowsVolumeVirtualDirRoot(path)){
+        _readDirWindowsVolumes(path, options, callback);
         return;
     }
     let platformPath = Utils.getTauriPlatformPath(path);

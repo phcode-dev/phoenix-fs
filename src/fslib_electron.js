@@ -190,7 +190,12 @@ function _readDirHelper(entries, path, options, callback, useDummyStats) {
             // would fail the whole readdir. The node ws layer skips it too.
             continue;
         } else {
-            children.push(_getElectronStat(`${path}/${entry.name}`));
+            // An entry that is listed, but cannot be read(Eg. `pagefile.sys` in windows, or no permission), should
+            // not fail the whole listing. It is listed with the type that the directory listing gave and no details.
+            const entryPath = `${path}/${entry.name}`;
+            children.push(_getElectronStat(entryPath).catch(() => {
+                return Utils.createDummyStatObject(entryPath, !!entry.isDirectory, Constants.ELECTRON_DEVICE_NAME);
+            }));
         }
     }
     if (!options.withFileTypes || useDummyStats) {
@@ -225,6 +230,24 @@ function readdir(path, options, callback) {
 
     if (!globalObject.__ELECTRON__ || forceNodeWs || (preferNodeWs && NodeTauriFS.isNodeWSReady())) {
         return NodeTauriFS.readdir(path, options, callback);
+    }
+
+    if (Utils.isWindowsVolumeVirtualDirRoot(path)) {
+        // `/tauri/volume` lists the volumes that have no drive letter by their GUID. Eg. /tauri/volume/GUID
+        if (!globalObject.electronFSAPI.getWindowsVolumes) {
+            // electron shells that have not added this api yet. The volume paths can still be accessed.
+            callback(null, []);
+            return;
+        }
+        globalObject.electronFSAPI.getWindowsVolumes()
+            .then(volumes => {
+                const entries = (volumes || []).map(volume => ({name: volume}));
+                _readDirHelper(entries, path, options, callback, true);
+            })
+            .catch(err => {
+                callback(mapNodeErrorMessage(err, path, 'Failed to get volumes: '));
+            });
+        return;
     }
 
     if (IS_WINDOWS && path === Constants.TAURI_ROOT) {
@@ -289,8 +312,20 @@ function mkdirs(path, mode, recursive, callback) {
  */
 function stat(path, callback, options = {}) {
     path = globalObject.path.normalize(path);
-    if (Utils.isWindowsUNCVirtualDirRoot(path)) {
+    if (Utils.isWindowsUNCVirtualDirRoot(path) || Utils.isWindowsVolumeVirtualDirRoot(path)) {
         callback(null, Utils.createDummyStatObject(path, true, Constants.ELECTRON_DEVICE_NAME));
+        return;
+    }
+    if (Utils.isWindowsVolumeRoot(path)) {
+        // node cannot stat the root of a volume GUID path(`\\\\?\\Volume{GUID}\\`, fails with EISDIR), but can read
+        // it. So the volume root is a directory if it can be read, or if it is there but we have no access to it.
+        readdir(path, {}, (err) => {
+            if (err && err.code !== ERR_CODES.ERROR_CODES.EPERM && err.code !== ERR_CODES.ERROR_CODES.EACCES) {
+                callback(err);
+                return;
+            }
+            callback(null, Utils.createDummyStatObject(path, true, Constants.ELECTRON_DEVICE_NAME));
+        });
         return;
     }
     if (!globalObject.__ELECTRON__ || forceNodeWs || (preferNodeWs && NodeTauriFS.isNodeWSReady())) {
@@ -522,6 +557,8 @@ const ElectronFS = {
     isTauriSubPath: Utils.isTauriSubPath,
     isWindowsUNCVirtualDirRoot: Utils.isWindowsUNCVirtualDirRoot,
     isWindowsUNCShareRoot: Utils.isWindowsUNCShareRoot,
+    isWindowsVolumeVirtualDirRoot: Utils.isWindowsVolumeVirtualDirRoot,
+    isWindowsVolumeRoot: Utils.isWindowsVolumeRoot,
     getTauriPlatformPath: Utils.getTauriPlatformPath,
     getTauriVirtualPath: Utils.getTauriVirtualPath,
     openElectronFilePickerAsync,

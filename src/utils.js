@@ -27,6 +27,7 @@ import * as iconv from 'iconv-lite';
 
 const TAURI_PATH_PREFIX = Constants.TAURI_ROOT+ '/';
 const IS_WINDOWS = navigator.userAgent.includes('Windows');
+const WINDOWS_VOLUME_GUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function _dateFromMs(ms) {
     if(ms === null || ms === undefined){
@@ -318,6 +319,7 @@ function splitMetadataAndBuffer(concatenatedBuffer) {
  * Convert Phoenix virtual file system path to platform-specific paths.
  * For Windows, `/tauri/c/d/a.txt` will correspond to `c:\d\a.txt`.
  * For Windows network shares (UNC paths), `/tauri/unc/server/share/a.txt` will correspond to `\\server\share\a.txt`.
+ * For Windows volume GUID paths, `/tauri/volume/GUID/a.txt` will correspond to `\\?\Volume{GUID}\a.txt`.
  * For *nix systems (Linux/Mac/Unix), `/tauri/x/y/a.txt` will correspond to `/x/y/a.txt`.
  *
  * @param {string} phoenixFSPath - The Phoenix virtual file system path to be converted.
@@ -328,6 +330,8 @@ function splitMetadataAndBuffer(concatenatedBuffer) {
  * @example
  * // On a Windows system
  * getTauriPlatformPath('/tauri/c/users/user/a.txt');  // Returns: 'c:\users\user\a.txt'
+ * // volume GUID paths in windows
+ * getTauriPlatformPath('/tauri/volume/GUID/a.txt');  // Returns: '\\?\Volume{GUID}\a.txt'
  * // network share (UNC) paths in windows
  * getTauriPlatformPath('/tauri/unc/server/share/a.txt');  // Returns: '\\server\share\a.txt'
  *
@@ -358,6 +362,16 @@ function getTauriPlatformPath(phoenixFSPath) {
             }
             return `\\\\${parts[1]}\\${parts[2]}\\${parts.slice(3).join('\\')}`;
         }
+        if(parts[0].toLowerCase() === Constants.WINDOWS_VOLUME_SEGMENT){
+            // volume GUID path. `/tauri/volume/GUID/dir/a.txt` maps to `\\?\Volume{GUID}\dir\a.txt`
+            if(!parts[1] || !WINDOWS_VOLUME_GUID_REGEX.test(parts[1])){
+                // `/tauri/volume` is a virtual dir that cannot be used for file system operations.
+                throw new Errors.EINVAL('Invalid Phoenix FS path for windows volume, ' +
+                    'expected /tauri/volume/GUID: ' + phoenixFSPath);
+            }
+            // the root of the volume needs the trailing slash: `\\?\Volume{GUID}\`
+            return `\\\\?\\Volume{${parts[1]}}\\${parts.slice(2).join('\\')}`;
+        }
         return `${parts[0]}:\\${parts.slice(1).join('\\')}`;
     } else {
         return phoenixFSPath.slice(Constants.TAURI_ROOT.length);
@@ -377,6 +391,8 @@ function getTauriPlatformPath(phoenixFSPath) {
  * @example
  * // On a Windows system
  * getTauriVirtualPath('c:\users\user\a.txt');  // Returns: '/tauri/c/users/user/a.txt'
+ * // volume GUID paths in windows
+ * getTauriVirtualPath('\\?\Volume{GUID}\a.txt');  // Returns: '/tauri/volume/GUID/a.txt'
  * // network share (UNC) paths in windows
  * getTauriVirtualPath('\\server\share\a.txt');  // Returns: '/tauri/unc/server/share/a.txt'
  *
@@ -387,6 +403,15 @@ function getTauriVirtualPath(platformPath) {
     if (IS_WINDOWS) {
         // For Windows, we split using both forward and backward slashes because users might use either
         const longUNCPath = /^[\\/]{2}\?[\\/]UNC[\\/](.*)$/i.exec(platformPath); // \\?\UNC\server\share\a.txt
+        // \\?\Volume{GUID}\dir\a.txt
+        const volumePath = /^[\\/]{2}\?[\\/]Volume\{([^}\\/]*)\}(?:[\\/](.*))?$/i.exec(platformPath);
+        if (volumePath) {
+            if (!WINDOWS_VOLUME_GUID_REGEX.test(volumePath[1])) {
+                throw new Errors.EINVAL('Invalid Windows volume path format: ' + platformPath);
+            }
+            const volumeRoot = `${Constants.TAURI_ROOT}/${Constants.WINDOWS_VOLUME_SEGMENT}/${volumePath[1]}`;
+            return volumePath[2] === undefined ? volumeRoot : `${volumeRoot}/${volumePath[2].split(/[\\/]/).join('/')}`;
+        }
         const longPath = /^[\\/]{2}\?[\\/](.*)$/.exec(platformPath); // \\?\c:\dir\a.txt
         const uncPath = /^[\\/]{2}([^\\/?.].*)$/.exec(platformPath); // \\server\share\a.txt
         if (/^[\\/]{2}$/.test(platformPath)) {
@@ -431,16 +456,22 @@ function isTauriSubPath(path) {
     return false;
 }
 
-// returns the path segments after `/tauri/unc` if the given path is a windows network share path, else null.
-function _getWindowsUNCParts(path) {
+// returns the path segments after `/tauri/<segment>` if the given path is under that reserved windows segment(Eg.
+// `unc` or `volume`), else null.
+function _getWindowsReservedSegmentParts(path, segment) {
     if (!IS_WINDOWS || typeof path !== 'string' || !path) {
         return null;
     }
     const parts = globalObject.path.normalize(path).split('/').filter(part => part);
-    if (parts.length < 2 || `/${parts[0]}` !== Constants.TAURI_ROOT || parts[1].toLowerCase() !== Constants.WINDOWS_UNC_SEGMENT) {
+    if (parts.length < 2 || `/${parts[0]}` !== Constants.TAURI_ROOT || parts[1].toLowerCase() !== segment) {
         return null;
     }
     return parts.slice(2);
+}
+
+// returns the path segments after `/tauri/unc` if the given path is a windows network share path, else null.
+function _getWindowsUNCParts(path) {
+    return _getWindowsReservedSegmentParts(path, Constants.WINDOWS_UNC_SEGMENT);
 }
 
 /**
@@ -462,6 +493,28 @@ function isWindowsUNCVirtualDirRoot(path) {
 function isWindowsUNCShareRoot(path) {
     const uncParts = _getWindowsUNCParts(path);
     return !!uncParts && uncParts.length === 2;
+}
+
+/**
+ * In windows, `/tauri/volume` is a virtual directory that only exists to hold the volume GUID paths of the form
+ * `/tauri/volume/GUID`. It has no platform path and cannot be modified. Reading it lists the volumes that have
+ * no drive letter.
+ * @param path
+ * @returns {boolean} true if the given path is that virtual directory. Always false in other platforms.
+ */
+function isWindowsVolumeVirtualDirRoot(path) {
+    const volumeParts = _getWindowsReservedSegmentParts(path, Constants.WINDOWS_VOLUME_SEGMENT);
+    return !!volumeParts && volumeParts.length === 0;
+}
+
+/**
+ * Check if the given path is the root of a windows volume addressed by its GUID. Eg. `/tauri/volume/GUID`
+ * @param path
+ * @returns {boolean} Always false in other platforms.
+ */
+function isWindowsVolumeRoot(path) {
+    const volumeParts = _getWindowsReservedSegmentParts(path, Constants.WINDOWS_VOLUME_SEGMENT);
+    return !!volumeParts && volumeParts.length === 1;
 }
 
 /**
@@ -490,6 +543,8 @@ const Utils = {
     isTauriPath,
     isWindowsUNCVirtualDirRoot,
     isWindowsUNCShareRoot,
+    isWindowsVolumeVirtualDirRoot,
+    isWindowsVolumeRoot,
     getTauriPlatformPath,
     getTauriVirtualPath,
     validateFileOptions,

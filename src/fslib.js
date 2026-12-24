@@ -86,9 +86,19 @@ function _ensure_mount_directory() {
     NativeFS.refreshMountPoints();
 }
 
-const UNC_VIRTUAL_DIR_MESSAGE = 'Windows network share virtual directories /tauri/unc and /tauri/unc/server ' +
+const WINDOWS_VIRTUAL_DIR_MESSAGE = 'Windows virtual directories /tauri/unc, /tauri/unc/server and /tauri/volume ' +
     'cannot be modified: ';
-const UNC_SHARE_ROOT_MESSAGE = 'Windows network share root cannot be modified: ';
+const WINDOWS_ROOT_MESSAGE = 'Windows network share root or volume root cannot be modified: ';
+
+// In windows, `/tauri/unc`, `/tauri/unc/server` and `/tauri/volume` are virtual dirs that are not in the file system.
+function _isWindowsVirtualDirRoot(path) {
+    return ElectronFS.isWindowsUNCVirtualDirRoot(path) || ElectronFS.isWindowsVolumeVirtualDirRoot(path);
+}
+
+// In windows, the root of a network share `/tauri/unc/server/share` or of a volume `/tauri/volume/GUID`
+function _isWindowsShareOrVolumeRoot(path) {
+    return ElectronFS.isWindowsUNCShareRoot(path) || ElectronFS.isWindowsVolumeRoot(path);
+}
 
 function _getFirstFunctionIndex(argsArray) {
     for(let i=0; i<argsArray.length; i++){
@@ -137,6 +147,12 @@ const fileSystemLib = {
     isWindowsUNCShareRoot: function (path) {
         return ElectronFS.isWindowsUNCShareRoot(path);
     },
+    isWindowsVolumeVirtualDirRoot: function (path) {
+        return ElectronFS.isWindowsVolumeVirtualDirRoot(path);
+    },
+    isWindowsVolumeRoot: function (path) {
+        return ElectronFS.isWindowsVolumeRoot(path);
+    },
     readdir: function (...args) { // (path, options, callback)
         let path = args[0];
         if(ElectronFS.isTauriPath(path) || ElectronFS.isTauriSubPath(path)) {
@@ -163,7 +179,7 @@ const fileSystemLib = {
     },
     readFile: function (...args) { // (path, options, callback)
         let path = args[0];
-        if(ElectronFS.isWindowsUNCVirtualDirRoot(path)) {
+        if(_isWindowsVirtualDirRoot(path)) {
             const callback = args[_getFirstFunctionIndex(args)];
             return callback(new Errors.EISDIR('Cannot read a directory as file: ' + path, path));
         }
@@ -196,7 +212,7 @@ const fileSystemLib = {
             args[callbackIndex] = callbackInterceptor;
         }
 
-        if(ElectronFS.isWindowsUNCVirtualDirRoot(path)) {
+        if(_isWindowsVirtualDirRoot(path)) {
             return callbackInterceptor(new Errors.EISDIR('Cannot write to a directory: ' + path, path));
         }
         if(ElectronFS.isTauriSubPath(path)) {
@@ -229,8 +245,8 @@ const fileSystemLib = {
             args[callbackIndex] = callbackInterceptor;
         }
 
-        if(ElectronFS.isWindowsUNCVirtualDirRoot(path)) {
-            return callbackInterceptor(new Errors.EPERM(UNC_VIRTUAL_DIR_MESSAGE + path, path));
+        if(_isWindowsVirtualDirRoot(path)) {
+            return callbackInterceptor(new Errors.EPERM(WINDOWS_VIRTUAL_DIR_MESSAGE + path, path));
         }
         if(ElectronFS.isTauriSubPath(path)) {
             return ElectronFS.mkdirs(...args);
@@ -273,11 +289,11 @@ const fileSystemLib = {
             return;
         }
         for(const renamePath of [oldPath, newPath]) {
-            if(ElectronFS.isWindowsUNCVirtualDirRoot(renamePath)) {
-                cb(new Errors.EPERM(UNC_VIRTUAL_DIR_MESSAGE + renamePath, renamePath));
+            if(_isWindowsVirtualDirRoot(renamePath)) {
+                cb(new Errors.EPERM(WINDOWS_VIRTUAL_DIR_MESSAGE + renamePath, renamePath));
                 return;
-            } else if(ElectronFS.isWindowsUNCShareRoot(renamePath)) {
-                cb(new Errors.EPERM(UNC_SHARE_ROOT_MESSAGE + renamePath, renamePath));
+            } else if(_isWindowsShareOrVolumeRoot(renamePath)) {
+                cb(new Errors.EPERM(WINDOWS_ROOT_MESSAGE + renamePath, renamePath));
                 return;
             }
         }
@@ -319,11 +335,11 @@ const fileSystemLib = {
         if(Mounts.isMountPath(path) || ElectronFS.isTauriPath(path)) {
             callbackInterceptor(new Errors.EPERM('Mount root directory cannot be deleted.'));
             return ;
-        } else if(ElectronFS.isWindowsUNCVirtualDirRoot(path)) {
-            callbackInterceptor(new Errors.EPERM(UNC_VIRTUAL_DIR_MESSAGE + path, path));
+        } else if(_isWindowsVirtualDirRoot(path)) {
+            callbackInterceptor(new Errors.EPERM(WINDOWS_VIRTUAL_DIR_MESSAGE + path, path));
             return ;
-        } else if(ElectronFS.isWindowsUNCShareRoot(path)) {
-            callbackInterceptor(new Errors.EPERM(UNC_SHARE_ROOT_MESSAGE + path, path));
+        } else if(_isWindowsShareOrVolumeRoot(path)) {
+            callbackInterceptor(new Errors.EPERM(WINDOWS_ROOT_MESSAGE + path, path));
             return ;
         } else if(ElectronFS.isTauriSubPath(path)) {
             return ElectronFS.unlink(path, callbackInterceptor);
@@ -361,8 +377,8 @@ const fileSystemLib = {
             return ;
         }
         for(const copyPath of [src, dst]) {
-            if(ElectronFS.isWindowsUNCVirtualDirRoot(copyPath)) {
-                cb(new Errors.EPERM(UNC_VIRTUAL_DIR_MESSAGE + copyPath, copyPath));
+            if(_isWindowsVirtualDirRoot(copyPath)) {
+                cb(new Errors.EPERM(WINDOWS_VIRTUAL_DIR_MESSAGE + copyPath, copyPath));
                 return;
             }
         }
@@ -388,8 +404,8 @@ const fileSystemLib = {
     watchAsync: function (path, gitIgnorePaths="") {
         if(ElectronFS.isTauriPath(path)) {
             throw new Errors.EPERM('Cannot watch root directory!', path);
-        } else if(ElectronFS.isWindowsUNCVirtualDirRoot(path)) {
-            throw new Errors.EPERM('Cannot watch windows network share virtual directory!', path);
+        } else if(_isWindowsVirtualDirRoot(path)) {
+            throw new Errors.EPERM('Cannot watch windows virtual directory!', path);
         } else if(ElectronFS.isTauriSubPath(path)) {
             return NodeTauriFS.watchAsync(path, gitIgnorePaths);
         }
@@ -427,8 +443,8 @@ const fileSystemLib = {
 
         if (!recursive) {
             fileSystemLib.mkdir(path, mode, callback);
-        } else if(ElectronFS.isWindowsUNCVirtualDirRoot(path)) {
-            callback(new Errors.EPERM(UNC_VIRTUAL_DIR_MESSAGE + path, path));
+        } else if(_isWindowsVirtualDirRoot(path)) {
+            callback(new Errors.EPERM(WINDOWS_VIRTUAL_DIR_MESSAGE + path, path));
         } else if(ElectronFS.isTauriSubPath(path)) {
             return ElectronFS.mkdirs(path, mode, true, callback);
         } else {
