@@ -140,6 +140,16 @@ Blocked: the open items here can only be done after the Electron port of Phoenix
 - [ ] The root dir tests in `test/test-dir.browser.js` still wait up to 10s. Lower it once the fsutil path has
       been green in CI for a while.
 
+### GitHub actions
+- [ ] Action versions updated on 2026-12-24, not committed yet: `actions/checkout` v4/v6 -> v7,
+      `actions/setup-node` v4 -> v7, `github/codeql-action` v3 -> v4. The old ones ran on Node 20, which GitHub
+      has deprecated in the runners (the runs had a warning for it), and CodeQL action v3 is deprecated in
+      December 2026. `build_verify.yml` had no node setup, it now sets Node 24 like the other workflows.
+  - `npm-publish.yml` cannot be checked without a publish. setup-node v7 no longer sets a dummy
+    `NODE_AUTH_TOKEN`, which is what npm trusted publishing (OIDC) wants.
+  - Runner labels are current: `macos-latest`, `macos-26-intel`, `ubuntu-latest`, `ubuntu-24.04-arm`,
+    `windows-latest`, `windows-11-arm`.
+
 ### Tests
 - [ ] 2026-12-24: On windows-11-arm (`92f35f4`) all 389 tests passed, then the electron test shell never exited
       after "Initiating graceful shutdown..." and the step hit its 10 minute timeout. Seen once, cause not known.
