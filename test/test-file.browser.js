@@ -214,19 +214,53 @@ function _setupTests(testType) {
         expect(contentsRead.length).to.equal(1);
     });
 
-    it(`Should phoenix ${testType} read dir with withFileTypes`, async function () {
-        await _writeTestFile();
-        let resolveP,rejectP;
-        const promise = new Promise((resolve, reject) => {resolveP = resolve; rejectP=reject;});
-        fs.readdir(`${testPath}`, {withFileTypes: true} , (err, contents)=>{
-            if(err){
-                rejectP(err);
-            } else {
-                resolveP(contents);
-            }
+    function _readTestDir(options) {
+        return new Promise((resolve, reject) => {
+            fs.readdir(`${testPath}`, options, (err, contents)=>{
+                if(err){
+                    reject(err);
+                } else {
+                    resolve(contents);
+                }
+            });
         });
-        const contentsRead = await promise;
-        expect(contentsRead[0].type).to.exist;
+    }
+
+    it(`Should phoenix ${testType} read dir with withFileTypes return only name and type`, async function () {
+        await _writeTestFile();
+        const names = await _readTestDir({});
+        const contentsRead = await _readTestDir({withFileTypes: true});
+        expect(contentsRead.length > 0).to.be.true;
+        expect(contentsRead.map(entry => entry.name).sort()).to.eql(names.sort());
+        for(let entry of contentsRead) {
+            expect(entry.type).to.exist;
+            expect(entry.isFile() || entry.isDirectory() || entry.isSymbolicLink()).to.be.true;
+            expect(entry.parentPath).to.eql(testPath);
+            // no stat details, use withFileStats for that
+            expect(entry.size).to.not.exist;
+            expect(entry.mtime).to.not.exist;
+            expect(entry.dev).to.not.exist;
+        }
+    });
+
+    it(`Should phoenix ${testType} read dir with withFileStats return stats`, async function () {
+        await _writeTestFile();
+        const names = await _readTestDir({});
+        const types = await _readTestDir({withFileTypes: true});
+        // withFileStats wins if both options are given
+        for(let options of [{withFileStats: true}, {withFileStats: true, withFileTypes: true}]) {
+            const contentsRead = await _readTestDir(options);
+            expect(contentsRead.map(entry => entry.name).sort()).to.eql(names.sort());
+            for(let entry of contentsRead) {
+                expect(entry.type).to.exist;
+                expect(entry.dev).to.exist;
+                expect(entry.isFile() || entry.isDirectory() || entry.isSymbolicLink()).to.be.true;
+                expect(entry.type).to.eql(types.find(typeEntry => typeEntry.name === entry.name).type);
+                if(entry.isFile()) {
+                    expect(typeof entry.size).to.eql("number");
+                }
+            }
+        }
     });
 
     it(`Should phoenix ${testType} get stat of file`, async function () {

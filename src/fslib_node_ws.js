@@ -388,7 +388,12 @@ function _readDirWindowsDrives(path, options, callback) {
     _execCommand(WS_COMMAND.GET_WINDOWS_DRIVES)
         .then(({metadata})=>{
             const drives = metadata.data.drives;
-            if(!options.withFileTypes) {
+            const readdirMode = Utils.getReaddirMode(options);
+            if(readdirMode.withFileTypes) {
+                callback(null, drives.map(drive => Utils.createDirent(path, drive, Constants.NODE_TYPE_DIRECTORY)));
+                return;
+            }
+            if(!readdirMode.withFileStats) {
                 callback(null, drives);
                 return;
             }
@@ -408,7 +413,12 @@ function _readDirWindowsVolumes(path, options, callback) {
     _execCommand(WS_COMMAND.GET_WINDOWS_VOLUMES)
         .then(({metadata})=>{
             const volumes = metadata.data.volumes;
-            if(!options.withFileTypes) {
+            const readdirMode = Utils.getReaddirMode(options);
+            if(readdirMode.withFileTypes) {
+                callback(null, volumes.map(volume => Utils.createDirent(path, volume, Constants.NODE_TYPE_DIRECTORY)));
+                return;
+            }
+            if(!readdirMode.withFileStats) {
                 callback(null, volumes);
                 return;
             }
@@ -437,6 +447,10 @@ function readdir(path, options, callback) {
         .then(({metadata})=>{
             if(metadata.data.contents){
                 callback(null, metadata.data.contents);
+            } else if(metadata.data.contentTypes){
+                callback(null, metadata.data.contentTypes.map(contentType => {
+                    return Utils.createDirentFromFlags(path, contentType.name, contentType);
+                }));
             } else if(metadata.data.contentStats){
                 let stats = [];
                 for(let contentStat of metadata.data.contentStats) {

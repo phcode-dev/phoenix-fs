@@ -37,6 +37,7 @@ const {ElectronFS} = require('./fslib_electron');
 const {NodeTauriFS} = require('./fslib_node_ws');
 const {FilerFSModified} = require('./fslib_filer');
 const {Constants} = require('./constants');
+const {Utils} = require('./utils');
 const {Mounts} = require('./fslib_mounts');
 const {FsWatch} = require('./fslib_watch');
 const {globalCopy} = require('./filerlib_copy.js');
@@ -114,6 +115,40 @@ function _isSubPathOf(dir, subDir) {
     return relative && !relative.startsWith('..') && !filerLib.path.isAbsolute(relative);
 }
 
+// Filer returns a full stat object for each entry with its `withFileTypes` option. We return those only for
+// `withFileStats`. For `withFileTypes`, we return directory entries that have only the name and type, like node.
+function _filerReaddir(path, options, callback) {
+    if (typeof options === 'function') {
+        callback = options;
+        options = {};
+    }
+    const readdirMode = Utils.getReaddirMode(options);
+    if(!readdirMode.withFileStats && !readdirMode.withFileTypes) {
+        return filerLib.fs.readdir(path, options, callback);
+    }
+    const filerOptions = Object.assign({}, options, {withFileTypes: true});
+    delete filerOptions.withFileStats;
+    return filerLib.fs.readdir(path, filerOptions, (err, stats) => {
+        if(err || readdirMode.withFileStats) {
+            callback(err, stats);
+            return;
+        }
+        // only for symbolic links, we read what the link points to. The link target type is not known if that fails.
+        const parentPath = globalObject.path.normalize(path);
+        Promise.all(stats.map(stat => {
+            if(stat.type !== Constants.NODE_TYPE_SYMBOLIC_LINK) {
+                return Utils.createDirent(parentPath, stat.name, stat.type);
+            }
+            return new Promise(resolve => {
+                filerLib.fs.stat(`${parentPath}/${stat.name}`, (statErr, targetStat) => {
+                    const targetType = statErr ? Constants.NODE_TYPE_SYMBOLIC_LINK : targetStat.type;
+                    resolve(Utils.createDirent(parentPath, stat.name, targetType, true));
+                });
+            });
+        })).then(dirents => callback(null, dirents));
+    });
+}
+
 const fileSystemLib = {
     mountNativeFolder: async function (...args) {
         // Opens a file picker(or use provided handle) to open the folder in the system with fs access api.
@@ -161,7 +196,7 @@ const fileSystemLib = {
         if(Mounts.isMountPath(path) || Mounts.isMountSubPath(path)) {
             return NativeFS.readdir(...args);
         }
-        return filerLib.fs.readdir(...args);
+        return _filerReaddir(...args);
     },
     stat: function (...args) { // (path, callback)
         let path = args[0];

@@ -171,19 +171,53 @@ function _setupTests(testType) {
         expect(error.code).to.equal(fs.ERR_CODES.ENOENT);
     });
 
-    it(`Should phoenix ${testType} read dir with withFileTypes`, async function () {
-        await _writeTestDir();
-        let resolveP,rejectP;
-        const promise = new Promise((resolve, reject) => {resolveP = resolve; rejectP=reject;});
-        fs.readdir(`${testPath}`, {withFileTypes: true} , (err, contents)=>{
-            if(err){
-                rejectP(err);
-            } else {
-                resolveP(contents);
-            }
+    function _readTestDir(options) {
+        return new Promise((resolve, reject) => {
+            fs.readdir(`${testPath}`, options, (err, contents)=>{
+                if(err){
+                    reject(err);
+                } else {
+                    resolve(contents);
+                }
+            });
         });
-        const contentsRead = await promise;
-        expect(contentsRead[0].type).to.exist;
+    }
+
+    it(`Should phoenix ${testType} read dir with withFileTypes return only name and type`, async function () {
+        await _writeTestDir();
+        const names = await _readTestDir({});
+        const contentsRead = await _readTestDir({withFileTypes: true});
+        expect(contentsRead.length > 0).to.be.true;
+        expect(contentsRead.map(entry => entry.name).sort()).to.eql(names.sort());
+        for(let entry of contentsRead) {
+            expect(entry.type).to.exist;
+            expect(entry.isFile() || entry.isDirectory() || entry.isSymbolicLink()).to.be.true;
+            expect(entry.parentPath).to.eql(testPath);
+            // no stat details, use withFileStats for that
+            expect(entry.size).to.not.exist;
+            expect(entry.mtime).to.not.exist;
+            expect(entry.dev).to.not.exist;
+        }
+    });
+
+    it(`Should phoenix ${testType} read dir with withFileStats return stats`, async function () {
+        await _writeTestDir();
+        const names = await _readTestDir({});
+        const types = await _readTestDir({withFileTypes: true});
+        // withFileStats wins if both options are given
+        for(let options of [{withFileStats: true}, {withFileStats: true, withFileTypes: true}]) {
+            const contentsRead = await _readTestDir(options);
+            expect(contentsRead.map(entry => entry.name).sort()).to.eql(names.sort());
+            for(let entry of contentsRead) {
+                expect(entry.type).to.exist;
+                expect(entry.dev).to.exist;
+                expect(entry.isFile() || entry.isDirectory() || entry.isSymbolicLink()).to.be.true;
+                expect(entry.type).to.eql(types.find(typeEntry => typeEntry.name === entry.name).type);
+                if(entry.isFile()) {
+                    expect(typeof entry.size).to.eql("number");
+                }
+            }
+        }
     });
 
     it(`Should phoenix ${testType} mkdir(path,cb) in browser if it doesnt exist`, async function () {
@@ -546,13 +580,28 @@ describe(`Should phoenix be able to read root dir`, async function () {
             await waitForTrue(()=>{return readSuccess;},1000);
             expect(readSuccess).to.be.true;
             expect(contentsRead.length>=1).to.be.true;
+            expect(contentsRead[0].isDirectory()).to.be.true;
+            expect(contentsRead[0].dev).to.not.exist;
+        });
+
+        it(`Should read root /mnt dir with file stats`, async function () {
+            let readSuccess, contentsRead;
+            fs.readdir(`/mnt`, {withFileStats: true}, (err, contents)=>{
+                if(!err){
+                    readSuccess = true;
+                }
+                contentsRead = contents;
+            });
+            await waitForTrue(()=>{return readSuccess;},1000);
+            expect(readSuccess).to.be.true;
+            expect(contentsRead.length>=1).to.be.true;
             expect(contentsRead[0].dev).to.equal('nativeFsAccess');
         });
     }
 
     async function _testTauriDir(expectedStatDeviceName) {
         let readSuccess, contentsRead, readErr;
-        fs.readdir(`/tauri`, {withFileTypes: !!expectedStatDeviceName}, (err, contents)=>{
+        fs.readdir(`/tauri`, {withFileStats: !!expectedStatDeviceName}, (err, contents)=>{
             if(!err){
                 readSuccess = true;
             }
@@ -565,6 +614,33 @@ describe(`Should phoenix be able to read root dir`, async function () {
         expect(contentsRead.length>=1).to.be.true;
         if(expectedStatDeviceName) {
             expect(contentsRead[0].dev.split("_")[0]).to.eql(expectedStatDeviceName);
+            // with file types, the same entries as the plain listing with only the name and type. In mac, the
+            // listing with stats leaves out `/.VolumeIcon.icns` as its stats cannot be read.
+            const names = await new Promise(resolve => {
+                fs.readdir(`/tauri`, (err, contents)=>{resolve(contents);});
+            });
+            const types = await new Promise(resolve => {
+                fs.readdir(`/tauri`, {withFileTypes: true}, (err, contents)=>{resolve(contents);});
+            });
+            expect(types.map(entry => entry.name).sort()).to.eql(names.sort());
+            let symlinks = [];
+            for(let entry of contentsRead) {
+                expect(names).to.include(entry.name);
+                // The type listing agrees with the stats on what is a directory, also for symbolic links(Eg. `/bin`
+                // in linux and `/tmp` in mac), which say what they point to.
+                const typeEntry = types.find(type => type.name === entry.name);
+                expect(typeEntry.isDirectory(), entry.name).to.eql(entry.isDirectory());
+                if(typeEntry.isSymbolicLink()) {
+                    symlinks.push(`${entry.name}:${typeEntry.isDirectory() ? "dir" : "file"}`);
+                }
+            }
+            if(window.electronAppAPI) {
+                window.electronAppAPI.consoleLog(`symbolic links in root dir: ${JSON.stringify(symlinks)}`);
+            }
+            for(let entry of types) {
+                expect(entry.isFile() || entry.isDirectory() || entry.isSymbolicLink(), entry.name).to.be.true;
+                expect(entry.dev).to.not.exist;
+            }
         }
     }
 

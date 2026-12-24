@@ -213,6 +213,33 @@ function _getWindowsVolumesWithoutMountPoints() {
     });
 }
 
+/**
+ * The name and type of a directory entry for `readdir` with `withFileTypes`. The type comes from the directory
+ * listing itself, so nothing else is read for the entry. Only for a symbolic link, we read what it points to, so
+ * that a link to a directory can be used as a directory. A link whose target cannot be read is neither.
+ * @param {string} dirPath
+ * @param {fs.Dirent} dirent
+ * @returns {Promise<{name: string, isFile: boolean, isDirectory: boolean, isSymbolicLink: boolean}>}
+ */
+function _getDirentType(dirPath, dirent) {
+    const entryType = {
+        name: dirent.name,
+        isFile: dirent.isFile(),
+        isDirectory: dirent.isDirectory(),
+        isSymbolicLink: dirent.isSymbolicLink()
+    };
+    if (!entryType.isSymbolicLink) {
+        return Promise.resolve(entryType);
+    }
+    return fsp.stat(path.join(dirPath, dirent.name))
+        .then(targetStat => {
+            entryType.isFile = targetStat.isFile();
+            entryType.isDirectory = targetStat.isDirectory();
+            return entryType;
+        })
+        .catch(() => entryType);
+}
+
 function registerFsIpcHandlers() {
     // Directory APIs
     ipcMain.handle('get-documents-dir', (event) => {
@@ -276,7 +303,7 @@ function registerFsIpcHandlers() {
         assertTrusted(event);
         return fsResult(
             fsp.readdir(dirPath, { withFileTypes: true })
-                .then(entries => entries.map(e => ({ name: e.name, isDirectory: e.isDirectory() })))
+                .then(entries => Promise.all(entries.map(entry => _getDirentType(dirPath, entry))))
         );
     });
 
