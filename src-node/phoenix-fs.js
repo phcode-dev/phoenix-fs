@@ -661,39 +661,67 @@ function _watch(ws, metadata) {
         }
 
         let readySent = false;
-        const watcher = chokidar.watch(fullPathToWatch, {
-            persistent,
-            ignoreInitial,
-            // No `depth` limit is set on purpose. With a depth limit, chokidar watches each directory separately.
-            // Without it, chokidar uses a single recursive watch in macOS and Windows, which needs only one handle
-            // for the whole tree.
-            ignorePermissionErrors: true,
-            ignored: path => isIgnored(path)
-        });
         const eventEmitterID = generateRandomId();
-        watcher.eventEmitterID = eventEmitterID;
-        watchersMap[eventEmitterID] = watcher;
-        watcher.on('ready', () => {
-            if(readySent){
-                return;
+        const watchEvents = ['add', 'change', 'unlink', 'addDir', 'unlinkDir'];
+        // chokidar uses a single recursive watch for the whole tree in macOS and Windows if no `depth` limit is set,
+        // so we do not set one. A recursive watch needs only one handle and, in Windows, it does not block the
+        // rename of the folders inside the watched folder. Some file systems cannot do a recursive watch
+        // (Eg. some windows network shares fail with an `UNKNOWN` error). For those we watch again with
+        // `backend: 'native'`, which watches each directory separately.
+        function _startWatcher(watchEachDirectory) {
+            const watchOptions = {
+                persistent,
+                ignoreInitial,
+                ignorePermissionErrors: true,
+                ignored: path => isIgnored(path)
+            };
+            if(watchEachDirectory) {
+                watchOptions.backend = 'native';
             }
-            readySent = true;
-            _sendResponse(ws, metadata, {eventEmitterID});
-        });
-        watcher.on('error', (err) => {
-            if(readySent){
-                console.error(err);
-                return;
-            }
-            readySent = true;
-            _reportError(ws, metadata, err, `Error while watching path ${fullPathToWatch}`);
-        });
-        let watchEvents = ['add', 'change', 'unlink', 'addDir', 'unlinkDir'];
-        for(let watchEvent of watchEvents){
-            watcher.on(watchEvent, (path) => {
-                _sendEvent(ws, socketGroupID, eventEmitterID,watchEvent, {path});
+            const watcher = chokidar.watch(fullPathToWatch, watchOptions);
+            let retried = false;
+            watcher.eventEmitterID = eventEmitterID;
+            watchersMap[eventEmitterID] = watcher;
+            watcher.on('ready', () => {
+                if(readySent || retried){
+                    return;
+                }
+                readySent = true;
+                _sendResponse(ws, metadata, {eventEmitterID});
             });
+            watcher.on('error', (err) => {
+                if(readySent){
+                    console.error(err);
+                    return;
+                }
+                if(retried) {
+                    return;
+                }
+                if(!watchEachDirectory) {
+                    retried = true;
+                    console.error(`PhoenixFS: recursive watch failed for ${fullPathToWatch}, watching each directory`, err);
+                    watcher.close().catch(console.error).then(() => {
+                        if(watchersMap[eventEmitterID] === watcher) {
+                            _startWatcher(true);
+                        }
+                    });
+                    return;
+                }
+                readySent = true;
+                delete watchersMap[eventEmitterID];
+                watcher.close().catch(console.error);
+                _reportError(ws, metadata, err, `Error while watching path ${fullPathToWatch}`);
+            });
+            for(let watchEvent of watchEvents){
+                watcher.on(watchEvent, (path) => {
+                    if(retried) {
+                        return;
+                    }
+                    _sendEvent(ws, socketGroupID, eventEmitterID,watchEvent, {path});
+                });
+            }
         }
+        _startWatcher(false);
     } catch (err) {
         _reportError(ws, metadata, err, `Failed to watch path ${fullPathToWatch}`);
     }
