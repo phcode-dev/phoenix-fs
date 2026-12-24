@@ -100,6 +100,10 @@ to npm, then the watcher change (unblocks Phoenix Code development). The rest co
       been green in CI for a while.
 
 ### Tests
+- [ ] 2026-12-24: `Should phoenix tauriWs watch for file and folder creation/deletion and change` failed twice in
+      a row on windows-latest (run and re-run of `2cfe14e`): no change event within 10s. The test rewrote the file
+      it had just created with the same content right after the add event. The test now waits 500ms and writes
+      different content. If it fails again, change events are being lost in the watcher and it needs a look.
 - [ ] Watcher tests timed out at mocha's default 2s in CI on slow runners (ubuntu-latest and windows-11-arm on
       2026-12-23, different tests each time). The watcher suites now have a 30s timeout. If they still fail,
       the events are not arriving at all and the watcher itself needs a look.

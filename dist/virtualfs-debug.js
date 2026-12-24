@@ -18423,8 +18423,13 @@ async function $17476582ace0b2bc$var$_establishAndMaintainConnection(socketType,
                 resolved = true;
             }
         }
-        $17476582ace0b2bc$var$_establishAndMaintainConnection($17476582ace0b2bc$var$SOCKET_TYPE_CONTROL, firstConnectCB);
-        $17476582ace0b2bc$var$_establishAndMaintainConnection($17476582ace0b2bc$var$SOCKET_TYPE_DATA, firstConnectCB);
+        // These run for as long as the connection is to be maintained, so they are not awaited.
+        $17476582ace0b2bc$var$_establishAndMaintainConnection($17476582ace0b2bc$var$SOCKET_TYPE_CONTROL, firstConnectCB).catch((err)=>{
+            console.error("Node ws control socket connection loop failed", err);
+        });
+        $17476582ace0b2bc$var$_establishAndMaintainConnection($17476582ace0b2bc$var$SOCKET_TYPE_DATA, firstConnectCB).catch((err)=>{
+            console.error("Node ws data socket connection loop failed", err);
+        });
     });
 }
 function $17476582ace0b2bc$var$stopNodeWSEndpoint() {

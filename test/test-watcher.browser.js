@@ -241,7 +241,10 @@ function _setupTests(testType) {
         watcher.on(fs.WATCH_EVENTS.CHANGE, addToPath);
         addedPaths = [];
         pathCreated = `${watchPath}/browserWrite.txt`;
-        await _writeTestFile(pathCreated);
+        // The file was just created with the same content. A rewrite that lands right after the add event, with
+        // the same size, may not be seen as a change by the watcher. So wait a bit and write different content.
+        await _waitForSomeTime(500);
+        await _writeTestFile(pathCreated, `${_fileContent()} changed`);
         await waitForTrue(()=>{return addedPaths.length === 1;},10000);
         expect(addedPaths[0]).to.eql(pathCreated);
 
