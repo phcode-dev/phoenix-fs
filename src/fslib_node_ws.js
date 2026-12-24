@@ -318,8 +318,13 @@ async function setNodeWSEndpoint(websocketEndpoint) {
                 resolved = true;
             }
         }
-        _establishAndMaintainConnection(SOCKET_TYPE_CONTROL, firstConnectCB);
-        _establishAndMaintainConnection(SOCKET_TYPE_DATA, firstConnectCB);
+        // These run for as long as the connection is to be maintained, so they are not awaited.
+        _establishAndMaintainConnection(SOCKET_TYPE_CONTROL, firstConnectCB).catch(err => {
+            console.error("Node ws control socket connection loop failed", err);
+        });
+        _establishAndMaintainConnection(SOCKET_TYPE_DATA, firstConnectCB).catch(err => {
+            console.error("Node ws data socket connection loop failed", err);
+        });
     });
 }
 

@@ -869,7 +869,8 @@ async function eH(e,t,r){let a=globalObject.path.normalize(e)+"_"+Math.floor(429
  * open across failures and auto-reconnects as needed.
  * @param websocketEndpoint
  * @return {Promise<void>}
- */async function(a){return new Promise((n,o)=>{a===e&&o(new eX.EEXIST("A connection on the same websocket address is in progress: ",a)),e9(t),t=null,e9(r),r=null,e=a;let i=!1;function u(){i||(n(),i=!0)}ti(e5,u),ti("data",u)})},stopNodeWSEndpoint:function(){e9(t),t=null,e9(r),r=null,e=null},getNodeWSEndpoint:function(){return e},isNodeWSReady:/**
+ */async function(a){return new Promise((n,o)=>{a===e&&o(new eX.EEXIST("A connection on the same websocket address is in progress: ",a)),e9(t),t=null,e9(r),r=null,e=a;let i=!1;function u(){i||(n(),i=!0)}// These run for as long as the connection is to be maintained, so they are not awaited.
+ti(e5,u).catch(e=>{console.error("Node ws control socket connection loop failed",e)}),ti("data",u).catch(e=>{console.error("Node ws data socket connection loop failed",e)})})},stopNodeWSEndpoint:function(){e9(t),t=null,e9(r),r=null,e=null},getNodeWSEndpoint:function(){return e},isNodeWSReady:/**
  * Returns true if the node websocket connection is established and ready to take requests.
  * @returns {boolean}
  */function(){return e7},readdir:function(e,t,r){if(e0&&e===eZ.TAURI_ROOT){!function(e,t,r){tn(e8.GET_WINDOWS_DRIVES).then(({metadata:a})=>{let n=a.data.drives;if(!t.withFileTypes){r(null,n);return}let o=[];for(let t of n)o.push(eJ.createDummyStatObject(`${e}/${t}`,!0,eZ.TAURI_WS_DEVICE_NAME));r(null,o)}).catch(t=>{r(e2(t,e,"Failed to get drives: "))})}(e,t,r);return}if(eJ.isWindowsVolumeVirtualDirRoot(e)){!// lists the windows volumes that have no drive letter by their GUID
