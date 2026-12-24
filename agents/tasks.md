@@ -18,6 +18,7 @@ to npm, then the watcher change (unblocks Phoenix Code development). The rest co
       from `src-tauri/node-src` to `src-node` (the published `dist/phoenix-fs.js` path is unchanged).
 
 ### Windows: watcher blocks folder rename
+Blocked: the open items here can only be done after the Electron port of Phoenix desktop (decided 2026-12-24).
 - [x] Fixed by the chokidar 6 upgrade with the `depth` limit removed (2026-12-24). Before: with a chokidar watch
       on a root folder, renaming a subfolder that contains nested folders failed with `EPERM` (in-process) or
       "Access is denied" (from another process).
@@ -67,6 +68,7 @@ VM (389). Pushed as `4b9697f` and `9992bbf`.
       GUID paths. Its recursive backend may fix these, as it fixed the blocked folder rename.
 
 ### Windows: network share support
+Blocked: the open items here can only be done after the Electron port of Phoenix desktop (decided 2026-12-24).
 - [x] 2026-12-23: UNC paths are mapped under the reserved `unc` segment, Windows only.
   - `\\server\share\dir\a.txt` <-> `/tauri/unc/server/share/dir/a.txt`. The long path forms
     `\\?\UNC\server\share\a.txt` and `\\?\c:\dir\a.txt` are accepted by `getTauriVirtualPath`.
@@ -188,3 +190,11 @@ VM (389). Pushed as `4b9697f` and `9992bbf`.
       native dialog itself is not covered. Save as, file open and folder open were checked by hand in Phoenix
       Code (linux) with the v5 build. Phoenix Code calls `fs.showSaveDialog({title, defaultPath})` and uses the
       promise, which is what v5 provides.
+
+### Phoenix desktop shell (`phoenix-desktop/src-electron`)
+- [ ] The shell's copy of the fs handlers is brought up to `src-electron/` of this repo on 2026-12-24, in the
+      `phoenix-desktop` checkout (branch `main`), not committed and not run:
+  - `main-fs-ipc.js` is now the same file as here: drive letters with fsutil and the probe fallback (it only
+    probed A-Z before), `get-windows-volumes`, and `fs-readdir` returns name, isFile, isDirectory and
+    isSymbolicLink with the link target type.
+  - `preload.js` has `getWindowsVolumes`.
