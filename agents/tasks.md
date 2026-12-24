@@ -18,17 +18,30 @@ to npm, then the watcher change (unblocks Phoenix Code development). The rest co
       from `src-tauri/node-src` to `src-node` (the published `dist/phoenix-fs.js` path is unchanged).
 
 ### Windows: watcher blocks folder rename
-- [ ] Fix: with a chokidar watch on a root folder, renaming a subfolder that contains nested folders fails with
-      `EPERM` (in-process) or "Access is denied" (from another process). Empty folders and folders with only
-      files rename fine.
-  - Reproduced on 2026-12-23 on Windows with Node 24, on chokidar 3.5.3, 4.0.3, 5.0.0 and 6.0.1.
-  - Node's built-in `fs.watch(root, {recursive: true})` did not block the same rename and kept reporting events.
-  - Likely approach: use recursive `fs.watch` on Windows in `src-node/phoenix-fs.js` and translate its events to
-    the current add/change/unlink/addDir/unlinkDir events. Needs the watcher tests re-checked on all platforms.
+- [x] Fixed by the chokidar 6 upgrade with the `depth` limit removed (2026-12-24). Before: with a chokidar watch
+      on a root folder, renaming a subfolder that contains nested folders failed with `EPERM` (in-process) or
+      "Access is denied" (from another process).
+  - Checked on the Windows VM with Node 24 and chokidar 6.0.1: with no `depth` (recursive backend) the rename
+    works from our process and from another process, and the events for the renamed tree arrive. With
+    `depth: 99` (one watch for each directory) it still fails. The 2026-12-23 repro on 6.0.1 used a depth limit.
+  - Large tree (`node_modules` with about 5,400 folders and 40,000 files), no ignore list:
+    - Windows VM: recursive is ready in 2.6 s with 180 MB, `depth: 99` in 3.4 s with 327 MB.
+    - Mac mini: recursive is ready in 0.7 s with 146 MB and 91 open file descriptors. `depth: 99` was not ready
+      after 3 minutes and was stopped.
+    - chokidar still scans the whole tree at start to know what exists, so memory grows with the entry count.
+  - Linux has no recursive watch, chokidar uses one inotify watch for each directory there as before.
+  - The recursive watch fails on `\\localhost\C$` in the GitHub windows runners (`UNKNOWN: unknown error, watch`,
+    both windows jobs failed the 2 network share watch tests on `9992bbf`). It works on the Windows VM. Fix, not
+    committed yet: if the recursive watch gives an error before it is ready, `_watch` in `src-node/phoenix-fs.js`
+    closes it and watches again with `backend: 'native'` (one watch for each directory, as before the upgrade).
+    The fallback path itself has only been run by CI, never locally. With the fallback the folder rename is
+    blocked again on such shares.
+- [ ] Not checked in the Phoenix app itself. Instance 5's native-watcher patch is likely not needed now.
+- [ ] No test covers the rename of a folder with nested folders under a watcher in the node ws layer on Windows.
 
 ### Major dependency upgrades
 Done on 2026-12-24, all in one change set. Tests pass with it in Linux (352), the Mac mini (352) and the Windows
-VM (389). Not committed yet, so CI has not run on it.
+VM (389). Pushed as `4b9697f` and `9992bbf`.
 - [x] parcel 2.9.3 -> 2.16.4. The build failure "Undefined dialect json specified" was not from parcel itself:
       `@mischnic/json-sourcemap` (used by parcel) asks `@lezer/lr` for a dialect that its grammar does not define,
       and `@lezer/lr` 1.4.14 started to throw for that. `overrides` in package.json pins `@lezer/lr` to 1.4.13.
@@ -43,9 +56,15 @@ VM (389). Not committed yet, so CI has not run on it.
       Unused catch errors are still allowed. `npm run eslint` covers `src` and `test` as before.
 - [x] open-cli 7 -> 9. `idb` and `workbox-window` removed, nothing used them (idb is vendored in
       `src/thirdparty`).
+- [ ] SonarCloud gate fails on the PR (reliability rating): 22 "promise not handled" findings from 2022-2024 in
+      `src/fslib_native.js` (17) and `src/fslib_mounts.js` (5) count as new code since the PR touched these files.
+      They are calls to async functions that take a callback. Decided on 2026-12-24: not fixing these now, the
+      gate stays red on the PR.
+- [x] Browser tests (`http://localhost:8080/test/` in Chrome with a mounted native folder): 245 pass on the
+      upgraded build, 2026-12-24.
 - [ ] `src-node`, `src-electron` and `scripts` are not linted and have indent/semicolon lint errors.
-- [ ] Check with chokidar 6 in Windows: the folder rename blocked by a watcher, the missing `unlinkDir` in
-      network shares, and watch events in volume GUID paths. Its recursive backend may fix these.
+- [ ] Check with chokidar 6 in Windows: the missing `unlinkDir` in network shares and watch events in volume
+      GUID paths. Its recursive backend may fix these, as it fixed the blocked folder rename.
 
 ### Windows: network share support
 - [x] 2026-12-23: UNC paths are mapped under the reserved `unc` segment, Windows only.
