@@ -474,15 +474,52 @@ function _reportError(ws, metadata, err= { }, defaultMessage = "Operation failed
     _sendResponse(ws, metadata);
 }
 
+/**
+ * The name and type of a directory entry for `readdir` with `withFileTypes`. The type comes from the directory
+ * listing itself, so nothing else is read for the entry. Only for a symbolic link, we read what it points to, so
+ * that a link to a directory can be used as a directory. A link whose target cannot be read is neither.
+ * @param {string} dirPath
+ * @param {fs.Dirent} dirent
+ * @returns {Promise<{name: string, isFile: boolean, isDirectory: boolean, isSymbolicLink: boolean}>}
+ */
+function _getDirentType(dirPath, dirent) {
+    const entryType = {
+        name: dirent.name,
+        isFile: dirent.isFile(),
+        isDirectory: dirent.isDirectory(),
+        isSymbolicLink: dirent.isSymbolicLink()
+    };
+    if (!entryType.isSymbolicLink) {
+        return Promise.resolve(entryType);
+    }
+    return fs.stat(path.join(dirPath, dirent.name))
+        .then(targetStat => {
+            entryType.isFile = targetStat.isFile();
+            entryType.isDirectory = targetStat.isDirectory();
+            return entryType;
+        })
+        .catch(() => entryType);
+}
+
 function _readDir(ws, metadata) {
     const fullPath = metadata.data.path,
         options = metadata.data.options || {};
-    const withFileTypes = options.withFileTypes;
-    options.withFileTypes = !!withFileTypes;
+    // withFileStats: full stats of each entry. withFileTypes: only the name and type of each entry, as given by the
+    // directory listing itself(like node). Neither: only the names. withFileStats wins if both are given.
+    const withFileStats = !!options.withFileStats;
+    const withFileTypes = !withFileStats && !!options.withFileTypes;
+    delete options.withFileStats;
+    options.withFileTypes = withFileStats || withFileTypes;
 
     fs.readdir(fullPath, options)
         .then(contents=>{
             if(withFileTypes){
+                Promise.all(contents.map(dirent => _getDirentType(fullPath, dirent)))
+                    .then(contentTypes => {
+                        _sendResponse(ws, metadata, {contentTypes});
+                    })
+                    .catch((err)=>_reportError(ws, metadata, err, `Cannot readdir ${fullPath}`));
+            } else if(withFileStats){
                 let statPromises = [];
                 for(let dirent of contents) {
                     const contentPath = path.join(fullPath, dirent.name);

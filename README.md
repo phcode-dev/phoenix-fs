@@ -720,16 +720,31 @@ Creates a directory with optional mode and recursion (create all intermediate di
 ## `fs.readdir(path, options?, callback)` function
 
 Reads the contents of a directory. This method will list all the
-entries of a directory as an array of strings (filenames, directory names, or symbolic link names). If the `withFileTypes` option is set to `true`, it will return file stat objects array instead of strings.
+entries of a directory as an array of strings (filenames, directory names, or symbolic link names).
+With the `withFileTypes` option, it returns directory entries that have only the name and type of each entry.
+With the `withFileStats` option, it returns a full stat object for each entry.
+
+> **Changed in 5.0.0**: `withFileTypes` used to return full stat objects. It now returns only the name and type,
+> like `fs.readdir` in Node.js, which needs no extra work for each entry. Use `withFileStats` to get the stats.
+> Passing `{withFileTypes: true, withFileStats: true}` returns stats in both the older and newer versions.
 
 ### Parameters
 
 - **path** (string): The path to the directory that needs to be read.
 - **options** (Object, optional): Options for reading the directory.
-  - **withFileTypes** (boolean, default: `false`): Set to `true` to return stats of each content file/dir. In `/tauri`
-    paths, an entry that is listed but cannot be read (Eg. `pagefile.sys` in Windows, or no permission) does not
-    fail the listing. It is returned with its type and no other details (size `0`, no times).
-- **callback** (function): A callback function to execute once the directory is read. This function gets two arguments: (err, entries). `err` will be set if an error occurred during reading. `entries` is an array of file names or fs stat objects.
+  - **withFileTypes** (boolean, default: `false`): Set to `true` to return a directory entry for each content
+    file/dir, like the Node.js `fs.Dirent`. An entry has `name`, `parentPath` (the directory that was read), `type`
+    and the functions `isFile()`, `isDirectory()` and `isSymbolicLink()`. It has no size or times. Unlike Node.js,
+    a symbolic link also tells what it points to: `isSymbolicLink()` is `true` and one of `isFile()` or
+    `isDirectory()` is `true` as well, so a link to a directory can be used as a directory. Only the symbolic
+    links are read to find that. Both are `false` for a link whose target cannot be read (Eg. a broken link).
+  - **withFileStats** (boolean, default: `false`): Set to `true` to return the stats of each content file/dir, the
+    same object that `fs.stat` gives. This reads the details of every entry, so it is slower than `withFileTypes`
+    in large directories. If both options are set, stats are returned. In `/tauri` paths, symbolic links are
+    followed, so a link to a directory is reported as a directory. An entry that is listed but cannot be read
+    (Eg. `pagefile.sys` in Windows, or no permission) does not fail the listing. It is returned with its type and
+    no other details (size `0`, no times).
+- **callback** (function): A callback function to execute once the directory is read. This function gets two arguments: (err, entries). `err` will be set if an error occurred during reading. `entries` is an array of file names, directory entries or fs stat objects.
 
 ### Examples
 
@@ -738,11 +753,24 @@ Using `withFileTypes` option:
 ```javascript
 fs.readdir("/tauri/some/path", { withFileTypes: true }, function(err, entries) {
   if (err) throw err;
-  console.log(entries); // Outputs file stats
+  for (const entry of entries) {
+    console.log(entry.name, entry.isDirectory()); // name and type only
+  }
 });
 ```
 
-Without specifying `withFileTypes` option:
+Using `withFileStats` option:
+
+```javascript
+fs.readdir("/tauri/some/path", { withFileStats: true }, function(err, entries) {
+  if (err) throw err;
+  for (const entry of entries) {
+    console.log(entry.name, entry.isDirectory(), entry.size, entry.mtime); // full file stats
+  }
+});
+```
+
+Without any option:
 
 ```javascript
 fs.readdir("/tauri/some/path", function(err, entries) {

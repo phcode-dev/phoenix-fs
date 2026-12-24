@@ -108,6 +108,24 @@ to npm, then the watcher change (unblocks Phoenix Code development). The rest co
       2026-12-23, different tests each time). The watcher suites now have a 30s timeout. If they still fail,
       the events are not arriving at all and the watcher itself needs a look.
 
+### readdir: withFileTypes and withFileStats
+- [x] 2026-12-24: `fs.readdir` with `withFileTypes` now returns only the name and type of each entry, like node
+      (`Dirent` in `src/utils.js`), with no stat for each entry. The new `withFileStats` option returns the full
+      stats that `withFileTypes` used to return (that was the Filer convention, its `Dirent` is its `Stats`).
+      Done in all backends: filer, fs access mounts, electron ipc, node ws. Breaking change, part of 5.0.0.
+- [ ] Phoenix Code must ask for stats: `readdir` in `src/filesystem/impls/appshell/AppshellFileSystem.js` uses
+      `{withFileTypes: true}` and reads size and times from the result. `{withFileTypes: true, withFileStats: true}`
+      gives stats with both the 4.x and 5.x library.
+- [x] 2026-12-24: Symbolic links with `withFileTypes`: `isSymbolicLink()` is true and `isFile()` or
+      `isDirectory()` tells what the link points to (not like node, where both are false). Only the links are
+      read for that. Both are false if the target cannot be read. `withFileStats` follows links as before and
+      does not say that the entry is a link.
+- [ ] Phoenix desktop: its electron shell `fs-readdir` returns only `name` and `isDirectory`, so there a link to
+      a directory shows as a file with `withFileTypes` until it takes the new handler from
+      `src-electron/main-fs-ipc.js`. The node ws layer, which is the one normally used, is not affected.
+- [ ] No test creates symbolic links. The root dir test checks that the type listing agrees with the stats on
+      what is a directory, which covers the links in `/` in linux and mac. Windows junctions are not checked.
+
 ## Done
 
 - [x] 2026-12-23: Electron works on Windows and macOS. Fixed `/tauri` root listing on Windows (was `ENOSYS`) and

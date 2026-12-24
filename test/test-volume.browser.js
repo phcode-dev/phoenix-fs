@@ -174,14 +174,17 @@ function _setupVolumeTests(useNodeWs) {
         // same contents as the drive letter root
         const driveContents = (await _call("readdir", fs.getTauriVirtualPath(driveRoot))).result;
         expect(result.sort()).to.eql(driveContents.sort());
-        // Listing with file types should have every entry, including the ones that cannot be read(Eg. pagefile.sys
-        // in the system drive). The same goes for the drive letter root.
+        // Listing with file types or stats should have every entry, including the ones whose stats cannot be
+        // read(Eg. pagefile.sys in the system drive). The same goes for the drive letter root.
         for(let rootPath of [volumeRoot, fs.getTauriVirtualPath(driveRoot)]) {
-            ({err, result} = await _call("readdir", rootPath, {withFileTypes: true}));
-            expect(err, rootPath).to.be.null;
-            expect(result.map(entry => entry.name).sort(), rootPath).to.eql(driveContents.sort());
-            for(let entry of result) {
-                expect(entry.isFile() || entry.isDirectory() || entry.isSymbolicLink(), entry.name).to.be.true;
+            for(let options of [{withFileTypes: true}, {withFileStats: true}]) {
+                const message = `${rootPath} ${JSON.stringify(options)}`;
+                ({err, result} = await _call("readdir", rootPath, options));
+                expect(err, message).to.be.null;
+                expect(result.map(entry => entry.name).sort(), message).to.eql(driveContents.sort());
+                for(let entry of result) {
+                    expect(entry.isFile() || entry.isDirectory() || entry.isSymbolicLink(), entry.name).to.be.true;
+                }
             }
         }
     });

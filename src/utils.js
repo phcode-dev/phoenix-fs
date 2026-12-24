@@ -78,6 +78,71 @@ Stats.prototype.isSocket          =
                     return false;
                 };
 
+/**
+ * A directory entry, as returned by `fs.readdir` with the `withFileTypes` option. Like the node `fs.Dirent`, it has
+ * only the name and the type of the entry. Use the `withFileStats` option of `fs.readdir` to get the full stats.
+ *
+ * Unlike node, a symbolic link also tells what it points to: `isSymbolicLink()` is true and one of `isFile()` or
+ * `isDirectory()` is true as well, so that a link to a directory can be used as a directory without another call.
+ * Both are false for a link whose target cannot be read(Eg. a broken link).
+ * @param {string} parentPath - the virtual path of the directory that has this entry
+ * @param {string} name - the name of the entry
+ * @param {string} type - one of Constants.NODE_TYPE_FILE or NODE_TYPE_DIRECTORY. For a symbolic link, the type of
+ *   what it points to, or NODE_TYPE_SYMBOLIC_LINK if that is not known.
+ * @param {boolean} [isSymbolicLink] - true if the entry is a symbolic link
+ * @constructor
+ */
+function Dirent(parentPath, name, type, isSymbolicLink) {
+    this.name = name;
+    this.parentPath = parentPath;
+    this.type = type;
+    this.symbolicLink = !!isSymbolicLink || type === Constants.NODE_TYPE_SYMBOLIC_LINK;
+}
+
+Dirent.prototype.isFile = Stats.prototype.isFile;
+Dirent.prototype.isDirectory = Stats.prototype.isDirectory;
+Dirent.prototype.isSymbolicLink = function() {
+    return this.symbolicLink;
+};
+Dirent.prototype.isSocket = Dirent.prototype.isFIFO = Dirent.prototype.isCharacterDevice =
+    Dirent.prototype.isBlockDevice = Stats.prototype.isSocket;
+
+const createDirent = function (parentPath, name, type, isSymbolicLink) {
+    return new Dirent(parentPath, name, type, isSymbolicLink);
+};
+
+// Creates a directory entry from an object with the `isDirectory`, `isFile` and `isSymbolicLink` boolean fields. For
+// a symbolic link, `isDirectory` and `isFile` are of what the link points to.
+const createDirentFromFlags = function (parentPath, name, flags) {
+    let type = Constants.NODE_TYPE_FILE;
+    if(flags.isDirectory){
+        type = Constants.NODE_TYPE_DIRECTORY;
+    } else if(flags.isFile === false){
+        // neither a file nor a directory: a link whose target cannot be read, or a special file like a socket
+        type = flags.isSymbolicLink ? Constants.NODE_TYPE_SYMBOLIC_LINK : null;
+    }
+    return new Dirent(parentPath, name, type, flags.isSymbolicLink);
+};
+
+// creates a directory entry for a browser fs access api handle
+const createDirentFromHandle = function (parentPath, name, handle) {
+    return new Dirent(parentPath, name, _getType(handle));
+};
+
+/**
+ * What `fs.readdir` should return for the given options.
+ * @returns {{withFileStats: boolean, withFileTypes: boolean}} withFileStats: a full stat object for each entry.
+ * withFileTypes: a directory entry with only the name and type for each entry. Both false: only the names.
+ * If both options are given, stats are returned.
+ */
+const getReaddirMode = function (options) {
+    const withFileStats = !!(options && options.withFileStats);
+    return {
+        withFileStats,
+        withFileTypes: !withFileStats && !!(options && options.withFileTypes)
+    };
+};
+
 function _getType(handle) {
     switch (handle.kind) {
     case Constants.KIND_FILE: return Constants.NODE_TYPE_FILE;
@@ -539,6 +604,10 @@ const Utils = {
     createStatObject,
     createDummyStatObject,
     createFromNodeStat,
+    createDirent,
+    createDirentFromFlags,
+    createDirentFromHandle,
+    getReaddirMode,
     isTauriSubPath,
     isTauriPath,
     isWindowsUNCVirtualDirRoot,
