@@ -209,7 +209,8 @@ function _setupUNCTests(useNodeWs) {
 
     it(`Should ${backend} create, read, rename and delete files and folders in network share`, async function () {
         const dirPath = `${testPath}/a dir/nested`, filePath = `${dirPath}/a.txt`;
-        let {err, result} = await _call("mkdirs", dirPath, 0o777, true);
+        let err, result;
+        ({err} = await _call("mkdirs", dirPath, 0o777, true));
         expect(err).to.be.null;
         ({err} = await _call("writeFile", filePath, "hello world", "utf8"));
         expect(err).to.be.null;

@@ -44,26 +44,29 @@
     "dist/phoenix-fs.js"
   ],
   "devDependencies": {
-    "picomatch": "^4.0.7",
+    "@eslint/js": "10.0.1",
     "browser-mime": "1.0.1",
     "buffer": "^6.0.3",
-    "eslint": "8.19.0",
+    "eslint": "10.17.0",
     "events": "^3.3.0",
     "filer": "1.4.1",
+    "globals": "17.15.1",
     "http-server": "14.1.1",
-    "iconv-lite": "^0.6.3",
-    "idb": "7.0.1",
-    "open-cli": "7.0.1",
-    "parcel": "2.9.3",
+    "iconv-lite": "^0.7.3",
+    "open-cli": "9.0.0",
+    "parcel": "2.16.4",
     "path-browserify": "^1.0.1",
+    "picomatch": "^4.0.7",
     "process": "0.11.10",
     "run.env": "1.1.0",
-    "string_decoder": "^1.4.0",
-    "workbox-window": "4.2.0"
+    "string_decoder": "^1.4.0"
   },
   "dependencies": {
-    "chokidar": "^3.6.0",
-    "ignore": "^5.3.2",
+    "chokidar": "^6.0.1",
+    "ignore": "^7.0.18",
     "ws": "^8.23.4"
+  },
+  "overrides": {
+    "@lezer/lr": "1.4.13"
   }
 }

@@ -72,7 +72,6 @@ function _setupBroadcastChannel() {
         return;
     }
     if(typeof BroadcastChannel === 'undefined'){
-        /* eslint no-console: 0 */
         console.warn('BroadcastChannel not supported. Mount point changes wont reflect across tabs.');
         return;
     }

@@ -19,7 +19,6 @@
  */
 
 // jshint ignore: start
-/*eslint-env es6*/
 /*eslint no-console: 0*/
 /*eslint strict: ["error", "global"]*/
 

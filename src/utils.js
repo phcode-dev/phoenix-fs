@@ -138,7 +138,7 @@ function _getType(handle) {
 }
 
 async function _getDetails(nativeFsHandle) {
-    let file = null;
+    let file;
     let details = {};
     switch (nativeFsHandle.kind) {
     case Constants.KIND_FILE:

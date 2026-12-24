@@ -27,12 +27,25 @@ to npm, then the watcher change (unblocks Phoenix Code development). The rest co
     the current add/change/unlink/addDir/unlinkDir events. Needs the watcher tests re-checked on all platforms.
 
 ### Major dependency upgrades
-- [ ] parcel 2.9.3 -> 2.16.x. Tried 2.16.4 on 2026-12-23: build fails with "Undefined dialect json specified".
-- [ ] electron 40 -> 45
-- [ ] chokidar 3 -> 6 (does not fix the Windows rename issue above)
-- [ ] ignore 5 -> 7
-- [ ] eslint 8 -> 10
-- [ ] idb 7 -> 8, iconv-lite 0.6 -> 0.7, workbox-window 4 -> 7, open-cli 7 -> 9
+Done on 2026-12-24, all in one change set. Tests pass with it in Linux (352), the Mac mini (352) and the Windows
+VM (389). Not committed yet, so CI has not run on it.
+- [x] parcel 2.9.3 -> 2.16.4. The build failure "Undefined dialect json specified" was not from parcel itself:
+      `@mischnic/json-sourcemap` (used by parcel) asks `@lezer/lr` for a dialect that its grammar does not define,
+      and `@lezer/lr` 1.4.14 started to throw for that. `overrides` in package.json pins `@lezer/lr` to 1.4.13.
+      Remove the override once json-sourcemap or lezer fix it. The optimized bundle went from 757 KB to 663 KB.
+- [x] electron 40 -> 45 (test shell only).
+- [x] chokidar 3 -> 6. v5 and later are ESM only and need Node 20.19+, `require('chokidar')` still works there.
+      v6 is a rewrite (Oct 2026) with a recursive `fs.watch` backend in macOS and Windows, used only if no
+      `depth` limit is set, so our `depth: 99` is removed. v4 dropped the fsevents dependency, so in macOS the
+      per directory mode would need one handle for each directory.
+- [x] ignore 5 -> 7, iconv-lite 0.6 -> 0.7.
+- [x] eslint 8 -> 10 with a flat config in `eslint.config.js` (`.eslintrc.json` and `.eslintignore` removed).
+      Unused catch errors are still allowed. `npm run eslint` covers `src` and `test` as before.
+- [x] open-cli 7 -> 9. `idb` and `workbox-window` removed, nothing used them (idb is vendored in
+      `src/thirdparty`).
+- [ ] `src-node`, `src-electron` and `scripts` are not linted and have indent/semicolon lint errors.
+- [ ] Check with chokidar 6 in Windows: the folder rename blocked by a watcher, the missing `unlinkDir` in
+      network shares, and watch events in volume GUID paths. Its recursive backend may fix these.
 
 ### Windows: network share support
 - [x] 2026-12-23: UNC paths are mapped under the reserved `unc` segment, Windows only.

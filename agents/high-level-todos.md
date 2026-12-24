@@ -7,8 +7,8 @@ The first four are in the order they will be done.
 
 - [ ] **Windows: volumes without a drive letter** - `/tauri/volume/GUID` paths work and `/tauri/volume` lists
       them. Open: no watch events in these paths, Phoenix desktop needs the new `getWindowsVolumes` api.
-- [ ] **Major dependency upgrades** - electron, chokidar, ignore, eslint, parcel and others are behind by one
-      or more major versions.
+- [ ] **Major dependency upgrades** - done locally (parcel, electron, chokidar 6, ignore, eslint 10 and others).
+      Tests pass in Linux, the Mac mini and the Windows VM. Open: commit, and CI on the 6 runners.
 - [ ] **Release 5.0.0** - merge PR #87 (Tauri removed, Electron on mac/windows/linux) and publish to npm.
 - [ ] **Windows: watcher blocks folder rename** - a watched root prevents renaming a subfolder that has nested
       folders. Not fixed by upgrading chokidar. Unblocks Phoenix Code development.

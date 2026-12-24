@@ -664,7 +664,9 @@ function _watch(ws, metadata) {
         const watcher = chokidar.watch(fullPathToWatch, {
             persistent,
             ignoreInitial,
-            depth: 99,
+            // No `depth` limit is set on purpose. With a depth limit, chokidar watches each directory separately.
+            // Without it, chokidar uses a single recursive watch in macOS and Windows, which needs only one handle
+            // for the whole tree.
             ignorePermissionErrors: true,
             ignored: path => isIgnored(path)
         });
