@@ -13,8 +13,8 @@
   "WARN!!!": "Dont forget to copy the deps here to the root package.json as that is the deps used by third partys who import this lib from npm",
   "IMPORTANT!!": "Do not add big dependencies, keep it as minimal. Currently at 126 node module files and 632KB",
   "dependencies": {
-    "ws": "^8.23.4",
-    "chokidar": "^3.6.0",
-    "ignore": "^5.3.2"
+    "chokidar": "^6.0.1",
+    "ignore": "^7.0.18",
+    "ws": "^8.23.4"
   }
 }

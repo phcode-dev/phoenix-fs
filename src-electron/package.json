@@ -8,6 +8,6 @@
   "description": "Electron development shell for phoenix-fs testing",
   "main": "main.js",
   "devDependencies": {
-    "electron": "^40.10.6"
+    "electron": "^45.8.2"
   }
 }

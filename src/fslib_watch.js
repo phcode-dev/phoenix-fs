@@ -37,7 +37,6 @@ function _setupBroadcastChannel() {
         return;
     }
     if(typeof BroadcastChannel === 'undefined'){
-        /* eslint no-console: 0 */
         console.warn('BroadcastChannel not supported. File system watch events across tabs wont be synced.');
         return;
     }

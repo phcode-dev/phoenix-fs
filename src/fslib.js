@@ -147,7 +147,7 @@ function _filerReaddir(path, options, callback) {
                     resolve(Utils.createDirent(parentPath, stat.name, targetType, true));
                 });
             });
-        })).then(dirents => callback(null, dirents));
+        })).then(dirents => callback(null, dirents), callback);
     });
 }
 
