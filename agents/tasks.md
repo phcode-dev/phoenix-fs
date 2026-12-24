@@ -32,11 +32,16 @@ Blocked: the open items here can only be done after the Electron port of Phoenix
     - chokidar still scans the whole tree at start to know what exists, so memory grows with the entry count.
   - Linux has no recursive watch, chokidar uses one inotify watch for each directory there as before.
   - The recursive watch fails on `\\localhost\C$` in the GitHub windows runners (`UNKNOWN: unknown error, watch`,
-    both windows jobs failed the 2 network share watch tests on `9992bbf`). It works on the Windows VM. Fix, not
-    committed yet: if the recursive watch gives an error before it is ready, `_watch` in `src-node/phoenix-fs.js`
-    closes it and watches again with `backend: 'native'` (one watch for each directory, as before the upgrade).
-    The fallback path itself has only been run by CI, never locally. With the fallback the folder rename is
-    blocked again on such shares.
+    both windows jobs failed the 2 network share watch tests on `9992bbf`). It works on the Windows VM.
+    - `_watch` in `src-node/phoenix-fs.js` now tries the backends in order: recursive, then `native` (one watch
+      for each directory, as before the upgrade). In the runners `native` fails too (`5d5fe41`), so the watch is
+      rejected with the error. With chokidar 3 the same error came after the watcher was ready, so the watch
+      looked fine and gave no events.
+    - Polling is never used on its own, as it is too costly for large folders (decided 2026-12-24). It is
+      available with the new `usePolling` option of `fs.watchAsync(path, gitIgnorePaths, {usePolling,
+      pollingInterval})`, default interval 2000 ms, only for `/tauri` paths. On the Windows VM, polling a share
+      gave all events including `unlinkDir`, which the native watch misses there.
+    - The network share watch test watches with `usePolling` if the normal watch fails with `UNKNOWN`.
 - [ ] Not checked in the Phoenix app itself. Instance 5's native-watcher patch is likely not needed now.
 - [ ] No test covers the rename of a folder with nested folders under a watcher in the node ws layer on Windows.
 
@@ -61,6 +66,8 @@ VM (389). Pushed as `4b9697f` and `9992bbf`.
       `src/fslib_native.js` (17) and `src/fslib_mounts.js` (5) count as new code since the PR touched these files.
       They are calls to async functions that take a callback. Decided on 2026-12-24: not fixing these now, the
       gate stays red on the PR.
+- [ ] CodeQL flagged `js/tainted-format-string` for a `console.error` with the watched path in a template string
+      as the first argument (`5d5fe41`). Changed to a constant first argument.
 - [x] Browser tests (`http://localhost:8080/test/` in Chrome with a mounted native folder): 245 pass on the
       upgraded build, 2026-12-24.
 - [ ] `src-node`, `src-electron` and `scripts` are not linted and have indent/semicolon lint errors.

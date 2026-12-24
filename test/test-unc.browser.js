@@ -266,7 +266,19 @@ function _setupUNCTests(useNodeWs) {
         const watchPath = `${testPath}/watch`;
         expect((await _call("mkdirs", watchPath, 0o777, true)).err).to.be.null;
         await new Promise(resolve=>{setTimeout(resolve, 500);});
-        watcher = await fs.watchAsync(watchPath);
+        try {
+            watcher = await fs.watchAsync(watchPath);
+        } catch (err) {
+            if(!`${err && err.message}`.includes("UNKNOWN")) {
+                throw err;
+            }
+            // Some network shares cannot be watched with the change notifications of the OS. The watch of the
+            // admin share fails with an `UNKNOWN` error in the GitHub windows runners, while it works in a normal
+            // windows machine. Cause not known yet, see "Windows: network share support" in agents/tasks.md.
+            // Such shares can be watched with the `usePolling` option.
+            window.electronAppAPI.consoleLog(`Watch failed for ${watchPath}, watching with usePolling: ${err.message}`);
+            watcher = await fs.watchAsync(watchPath, "", {usePolling: true, pollingInterval: 500});
+        }
         let events = [];
         for(let watchEvent of Object.values(fs.WATCH_EVENTS)) {
             watcher.on(watchEvent, ({path})=>{
