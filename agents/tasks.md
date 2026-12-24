@@ -100,6 +100,11 @@ to npm, then the watcher change (unblocks Phoenix Code development). The rest co
       been green in CI for a while.
 
 ### Tests
+- [ ] 2026-12-24: On windows-11-arm (`92f35f4`) all 389 tests passed, then the electron test shell never exited
+      after "Initiating graceful shutdown..." and the step hit its 10 minute timeout. Seen once, cause not known.
+      The test shell now forces the exit 10s after the shutdown starts (`src-electron/main.js`), and
+      `scripts/test-electron.js` does not wait for more than 5s after electron exits. If the job hangs again at
+      that point, the main process itself is stuck and needs a look.
 - [ ] 2026-12-24: `Should phoenix tauriWs watch for file and folder creation/deletion and change` failed twice in
       a row on windows-latest (run and re-run of `2cfe14e`): no change event within 10s. The test rewrote the file
       it had just created with the same content right after the add event. The test now waits 500ms and writes

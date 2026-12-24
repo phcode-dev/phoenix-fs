@@ -17432,18 +17432,6 @@ const $659ab4db13967c07$var$createDirentFromFlags = function(parentPath, name, f
 const $659ab4db13967c07$var$createDirentFromHandle = function(parentPath, name, handle) {
     return new $659ab4db13967c07$var$Dirent(parentPath, name, $659ab4db13967c07$var$_getType(handle));
 };
-/**
- * What `fs.readdir` should return for the given options.
- * @returns {{withFileStats: boolean, withFileTypes: boolean}} withFileStats: a full stat object for each entry.
- * withFileTypes: a directory entry with only the name and type for each entry. Both false: only the names.
- * If both options are given, stats are returned.
- */ const $659ab4db13967c07$var$getReaddirMode = function(options) {
-    const withFileStats = !!(options && options.withFileStats);
-    return {
-        withFileStats: withFileStats,
-        withFileTypes: !withFileStats && !!(options && options.withFileTypes)
-    };
-};
 function $659ab4db13967c07$var$_getType(handle) {
     switch(handle.kind){
         case $659ab4db13967c07$require$Constants.KIND_FILE:
@@ -17794,7 +17782,6 @@ const $659ab4db13967c07$var$Utils = {
     createDirent: $659ab4db13967c07$var$createDirent,
     createDirentFromFlags: $659ab4db13967c07$var$createDirentFromFlags,
     createDirentFromHandle: $659ab4db13967c07$var$createDirentFromHandle,
-    getReaddirMode: $659ab4db13967c07$var$getReaddirMode,
     isTauriSubPath: $659ab4db13967c07$var$isTauriSubPath,
     isTauriPath: $659ab4db13967c07$var$isTauriPath,
     isWindowsUNCVirtualDirRoot: $659ab4db13967c07$var$isWindowsUNCVirtualDirRoot,
@@ -17819,13 +17806,13 @@ $659ab4db13967c07$exports = {
 
 var $bd5c47de9e98f4fa$require$Utils = $659ab4db13967c07$exports.Utils;
 async function $bd5c47de9e98f4fa$var$_listDir(path, handle, options, callback) {
-    const readdirMode = $bd5c47de9e98f4fa$require$Utils.getReaddirMode(options);
     let dirEntryNames = [];
     try {
         for await (const [key, value] of handle.entries()){
             let entry = key;
-            if (readdirMode.withFileStats) entry = await $bd5c47de9e98f4fa$require$Utils.createStatObject(globalObject.path.join(path, key), value);
-            else if (readdirMode.withFileTypes) entry = $bd5c47de9e98f4fa$require$Utils.createDirentFromHandle(path, key, value);
+            // withFileStats is checked first, so that stats are returned if both options are given.
+            if (options["withFileStats"]) entry = await $bd5c47de9e98f4fa$require$Utils.createStatObject(globalObject.path.join(path, key), value);
+            else if (options["withFileTypes"]) entry = $bd5c47de9e98f4fa$require$Utils.createDirentFromHandle(path, key, value);
             dirEntryNames.push(entry);
         }
         if (callback) callback(null, dirEntryNames);
@@ -17884,14 +17871,8 @@ function $bd5c47de9e98f4fa$var$readdir(path, options, callback) {
     if (path === $bd5c47de9e98f4fa$require$Constants.MOUNT_POINT_ROOT) {
         const mountPoints = $bd5c47de9e98f4fa$require$Mounts.getMountPoints();
         let mountPointNames = Object.keys(mountPoints);
-        const readdirMode = $bd5c47de9e98f4fa$require$Utils.getReaddirMode(options);
-        if (readdirMode.withFileTypes) {
-            callback(null, mountPointNames.map((mountPointName)=>{
-                return $bd5c47de9e98f4fa$require$Utils.createDirent(path, mountPointName, $bd5c47de9e98f4fa$require$Constants.NODE_TYPE_DIRECTORY);
-            }));
-            return;
-        }
-        if (readdirMode.withFileStats) {
+        // withFileStats is checked first, so that stats are returned if both options are given.
+        if (options["withFileStats"]) {
             let stats = [];
             for (let mountPointName of mountPointNames)stats.push($bd5c47de9e98f4fa$require$Utils.createStatObject(globalObject.path.join(path, mountPointName), mountPoints[mountPointName]));
             Promise.all(stats).then((results)=>{
@@ -17899,6 +17880,12 @@ function $bd5c47de9e98f4fa$var$readdir(path, options, callback) {
             }).catch((err)=>{
                 callback(new $bd5c47de9e98f4fa$require$Errors.EIO("Failed reading directory: " + path + err));
             });
+            return;
+        }
+        if (options["withFileTypes"]) {
+            callback(null, mountPointNames.map((mountPointName)=>{
+                return $bd5c47de9e98f4fa$require$Utils.createDirent(path, mountPointName, $bd5c47de9e98f4fa$require$Constants.NODE_TYPE_DIRECTORY);
+            }));
             return;
         }
         callback(null, mountPointNames);
@@ -18547,18 +18534,12 @@ function $17476582ace0b2bc$var$testNodeWsEndpoint(wsEndPoint, echoData, echoBuff
 function $17476582ace0b2bc$var$_readDirWindowsDrives(path, options, callback) {
     $17476582ace0b2bc$var$_execCommand($17476582ace0b2bc$var$WS_COMMAND.GET_WINDOWS_DRIVES).then(({ metadata: metadata })=>{
         const drives = metadata.data.drives;
-        const readdirMode = $17476582ace0b2bc$require$Utils.getReaddirMode(options);
-        if (readdirMode.withFileTypes) {
-            callback(null, drives.map((drive)=>$17476582ace0b2bc$require$Utils.createDirent(path, drive, $17476582ace0b2bc$require$Constants.NODE_TYPE_DIRECTORY)));
-            return;
-        }
-        if (!readdirMode.withFileStats) {
-            callback(null, drives);
-            return;
-        }
-        let entries = [];
-        for (let drive of drives)entries.push($17476582ace0b2bc$require$Utils.createDummyStatObject(`${path}/${drive}`, true, $17476582ace0b2bc$require$Constants.TAURI_WS_DEVICE_NAME));
-        callback(null, entries);
+        // withFileStats is checked first, so that stats are returned if both options are given.
+        if (options.withFileStats) callback(null, drives.map((drive)=>{
+            return $17476582ace0b2bc$require$Utils.createDummyStatObject(`${path}/${drive}`, true, $17476582ace0b2bc$require$Constants.TAURI_WS_DEVICE_NAME);
+        }));
+        else if (options.withFileTypes) callback(null, drives.map((drive)=>$17476582ace0b2bc$require$Utils.createDirent(path, drive, $17476582ace0b2bc$require$Constants.NODE_TYPE_DIRECTORY)));
+        else callback(null, drives);
     }).catch((err)=>{
         callback($17476582ace0b2bc$var$mapNodeTauriErrorMessage(err, path, "Failed to get drives: "));
     });
@@ -18567,18 +18548,12 @@ function $17476582ace0b2bc$var$_readDirWindowsDrives(path, options, callback) {
 function $17476582ace0b2bc$var$_readDirWindowsVolumes(path, options, callback) {
     $17476582ace0b2bc$var$_execCommand($17476582ace0b2bc$var$WS_COMMAND.GET_WINDOWS_VOLUMES).then(({ metadata: metadata })=>{
         const volumes = metadata.data.volumes;
-        const readdirMode = $17476582ace0b2bc$require$Utils.getReaddirMode(options);
-        if (readdirMode.withFileTypes) {
-            callback(null, volumes.map((volume)=>$17476582ace0b2bc$require$Utils.createDirent(path, volume, $17476582ace0b2bc$require$Constants.NODE_TYPE_DIRECTORY)));
-            return;
-        }
-        if (!readdirMode.withFileStats) {
-            callback(null, volumes);
-            return;
-        }
-        let entries = [];
-        for (let volume of volumes)entries.push($17476582ace0b2bc$require$Utils.createDummyStatObject(`${path}/${volume}`, true, $17476582ace0b2bc$require$Constants.TAURI_WS_DEVICE_NAME));
-        callback(null, entries);
+        // withFileStats is checked first, so that stats are returned if both options are given.
+        if (options.withFileStats) callback(null, volumes.map((volume)=>{
+            return $17476582ace0b2bc$require$Utils.createDummyStatObject(`${path}/${volume}`, true, $17476582ace0b2bc$require$Constants.TAURI_WS_DEVICE_NAME);
+        }));
+        else if (options.withFileTypes) callback(null, volumes.map((volume)=>$17476582ace0b2bc$require$Utils.createDirent(path, volume, $17476582ace0b2bc$require$Constants.NODE_TYPE_DIRECTORY)));
+        else callback(null, volumes);
     }).catch((err)=>{
         callback($17476582ace0b2bc$var$mapNodeTauriErrorMessage(err, path, "Failed to get volumes: "));
     });
@@ -18872,12 +18847,12 @@ async function $f1a90a4a391136ce$var$_getElectronStat(vfsPath) {
     return $f1a90a4a391136ce$require$Utils.createFromNodeStat(vfsPath, stats, $f1a90a4a391136ce$require$Constants.ELECTRON_DEVICE_NAME);
 }
 function $f1a90a4a391136ce$var$_readDirHelper(entries, path, options, callback, useDummyStats) {
-    const readdirMode = $f1a90a4a391136ce$require$Utils.getReaddirMode(options);
+    // withFileStats is checked first, so that stats are returned if both options are given.
     let children = [];
     for (const entry of entries){
-        if (readdirMode.withFileTypes) // only the name and type that the directory listing itself gave. Virtual roots have only directories.
+        if (!options.withFileStats && options.withFileTypes) // only the name and type that the directory listing itself gave. Virtual roots have only directories.
         children.push(useDummyStats ? $f1a90a4a391136ce$require$Utils.createDirent(path, entry.name, $f1a90a4a391136ce$require$Constants.NODE_TYPE_DIRECTORY) : $f1a90a4a391136ce$require$Utils.createDirentFromFlags(path, entry.name, entry));
-        else if (!readdirMode.withFileStats) children.push(entry.name);
+        else if (!options.withFileStats) children.push(entry.name);
         else if (useDummyStats) children.push($f1a90a4a391136ce$require$Utils.createDummyStatObject(`${path}/${entry.name}`, true, $f1a90a4a391136ce$require$Constants.ELECTRON_DEVICE_NAME));
         else if ($f1a90a4a391136ce$var$IS_MACOS && path === $f1a90a4a391136ce$require$Constants.TAURI_ROOT && entry.name === ".VolumeIcon.icns") continue;
         else {
@@ -18889,7 +18864,7 @@ function $f1a90a4a391136ce$var$_readDirHelper(entries, path, options, callback, 
             }));
         }
     }
-    if (!readdirMode.withFileStats || useDummyStats) callback(null, children);
+    if (!options.withFileStats || useDummyStats) callback(null, children);
     else Promise.all(children).then((results)=>{
         callback(null, results);
     }).catch((err)=>{
@@ -20092,14 +20067,15 @@ function $e3f139c5065f0041$var$_filerReaddir(path, options, callback) {
         callback = options;
         options = {};
     }
-    const readdirMode = $e3f139c5065f0041$require$Utils.getReaddirMode(options);
-    if (!readdirMode.withFileStats && !readdirMode.withFileTypes) return $e3f139c5065f0041$var$filerLib.fs.readdir(path, options, callback);
+    const withFileStats = !!(options && options.withFileStats), withFileTypes = !!(options && options.withFileTypes);
+    if (!withFileStats && !withFileTypes) return $e3f139c5065f0041$var$filerLib.fs.readdir(path, options, callback);
     const filerOptions = Object.assign({}, options, {
         withFileTypes: true
     });
     delete filerOptions.withFileStats;
     return $e3f139c5065f0041$var$filerLib.fs.readdir(path, filerOptions, (err, stats)=>{
-        if (err || readdirMode.withFileStats) {
+        if (err || withFileStats) {
+            // stats are returned if both options are given
             callback(err, stats);
             return;
         }

@@ -50,8 +50,16 @@ async function createWindow() {
     mainWindow.webContents.openDevTools();
 }
 
+const SHUTDOWN_FORCE_EXIT_MS = 10000;
+
 async function gracefulShutdown(exitCode = 0) {
     console.log('Initiating graceful shutdown...');
+    // Failsafe: the shutdown once never finished in a CI windows runner after all the tests had passed, and the
+    // job waited till its timeout. So we force the exit if the app is still alive after some time.
+    setTimeout(() => {
+        console.error(`Graceful shutdown did not finish in ${SHUTDOWN_FORCE_EXIT_MS}ms, forcing exit.`);
+        process.exit(exitCode);
+    }, SHUTDOWN_FORCE_EXIT_MS).unref();
     await terminateAllProcesses();
     app.exit(exitCode);
 }

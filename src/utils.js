@@ -129,20 +129,6 @@ const createDirentFromHandle = function (parentPath, name, handle) {
     return new Dirent(parentPath, name, _getType(handle));
 };
 
-/**
- * What `fs.readdir` should return for the given options.
- * @returns {{withFileStats: boolean, withFileTypes: boolean}} withFileStats: a full stat object for each entry.
- * withFileTypes: a directory entry with only the name and type for each entry. Both false: only the names.
- * If both options are given, stats are returned.
- */
-const getReaddirMode = function (options) {
-    const withFileStats = !!(options && options.withFileStats);
-    return {
-        withFileStats,
-        withFileTypes: !withFileStats && !!(options && options.withFileTypes)
-    };
-};
-
 function _getType(handle) {
     switch (handle.kind) {
     case Constants.KIND_FILE: return Constants.NODE_TYPE_FILE;
@@ -607,7 +593,6 @@ const Utils = {
     createDirent,
     createDirentFromFlags,
     createDirentFromHandle,
-    getReaddirMode,
     isTauriSubPath,
     isTauriPath,
     isWindowsUNCVirtualDirRoot,

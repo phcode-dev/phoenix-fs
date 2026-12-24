@@ -28,14 +28,14 @@ const {Utils} =require('./utils');
 
 
 async function _listDir(path, handle, options, callback) {
-    const readdirMode = Utils.getReaddirMode(options);
     let dirEntryNames = [];
     try {
         for await (const [key, value] of handle.entries()) {
             let entry = key;
-            if(readdirMode.withFileStats){
+            // withFileStats is checked first, so that stats are returned if both options are given.
+            if(options['withFileStats']){
                 entry = await Utils.createStatObject(globalObject.path.join(path, key), value);
-            } else if(readdirMode.withFileTypes){
+            } else if(options['withFileTypes']){
                 entry = Utils.createDirentFromHandle(path, key, value);
             }
             dirEntryNames.push(entry);
@@ -115,14 +115,8 @@ function readdir(path, options, callback) {
     if(path === Constants.MOUNT_POINT_ROOT ) {
         const mountPoints = Mounts.getMountPoints();
         let mountPointNames = Object.keys(mountPoints);
-        const readdirMode = Utils.getReaddirMode(options);
-        if(readdirMode.withFileTypes){
-            callback(null, mountPointNames.map(mountPointName => {
-                return Utils.createDirent(path, mountPointName, Constants.NODE_TYPE_DIRECTORY);
-            }));
-            return;
-        }
-        if(readdirMode.withFileStats){
+        // withFileStats is checked first, so that stats are returned if both options are given.
+        if(options['withFileStats']){
             let stats = [];
             for(let mountPointName of mountPointNames){
                 stats.push(Utils.createStatObject(globalObject.path.join(path, mountPointName), mountPoints[mountPointName]));
@@ -134,6 +128,12 @@ function readdir(path, options, callback) {
                 .catch((err) => {
                     callback(new Errors.EIO('Failed reading directory: ' + path + err));
                 });
+            return;
+        }
+        if(options['withFileTypes']){
+            callback(null, mountPointNames.map(mountPointName => {
+                return Utils.createDirent(path, mountPointName, Constants.NODE_TYPE_DIRECTORY);
+            }));
             return;
         }
         callback(null, mountPointNames);

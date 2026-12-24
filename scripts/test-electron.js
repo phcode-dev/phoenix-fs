@@ -12,6 +12,7 @@ const path = require('path');
 const PORT = 8081;
 const ROOT = path.resolve(__dirname, '..');
 const SERVER_START_TIMEOUT_MS = 30000;
+const CLOSE_AFTER_EXIT_TIMEOUT_MS = 5000;
 
 let serverProcess = null;
 let electronProcess = null;
@@ -77,6 +78,17 @@ function runElectron(args) {
                 console.error(`Electron was terminated with signal ${signal}`);
             }
             resolve(code === null ? 1 : code);
+        });
+        // `close` comes only after the output streams of electron are closed, which does not happen if a process
+        // that electron started is still alive and holds them. So we do not wait for long after electron exits.
+        electronProcess.on('exit', (code) => {
+            setTimeout(() => {
+                if (electronProcess) {
+                    console.error(`Electron exited with code ${code}, but its output streams are still open ` +
+                        `after ${CLOSE_AFTER_EXIT_TIMEOUT_MS}ms. Not waiting for them.`);
+                    resolve(code === null ? 1 : code);
+                }
+            }, CLOSE_AFTER_EXIT_TIMEOUT_MS);
         });
     });
 }
