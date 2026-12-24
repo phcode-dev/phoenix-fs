@@ -23,7 +23,11 @@ contextBridge.exposeInMainWorld('electronAppAPI', {
     isElectron: true,
 
     // CLI
-    getCliArgs: () => ipcRenderer.invoke('get-cli-args')
+    getCliArgs: () => ipcRenderer.invoke('get-cli-args'),
+
+    // Test support: replace the native file dialogs with canned responses and read back the calls made to them.
+    mockDialogs: (responses) => ipcRenderer.invoke('test-mock-dialogs', responses),
+    getDialogCalls: () => ipcRenderer.invoke('test-get-dialog-calls')
 });
 
 // the electronFSAPI is the fn that you need to copy to your election app impl for the fs to work.

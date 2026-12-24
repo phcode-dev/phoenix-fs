@@ -102,12 +102,8 @@ async function openElectronFilePickerAsync(options) {
     }
     options = options || { multiple: false };
 
-    if (!options.defaultPath) {
-        options.defaultPath = await globalObject.electronFSAPI.documentDir();
-    }
-
     const dialogOptions = {
-        defaultPath: options.defaultPath,
+        defaultPath: options.defaultPath || await globalObject.electronFSAPI.documentDir(),
         title: options.title,
         properties: []
     };
@@ -136,7 +132,7 @@ async function openElectronFilePickerAsync(options) {
         }
         return Utils.getTauriVirtualPath(filePaths[0]);
     } catch (err) {
-        throw mapNodeErrorMessage(err, options.defaultPath, 'Failed to open file picker');
+        throw mapNodeErrorMessage(err, dialogOptions.defaultPath, 'Failed to open file picker');
     }
 }
 
@@ -156,12 +152,8 @@ async function openElectronFileSaveDialogueAsync(options) {
     }
     options = options || {};
 
-    if (!options.defaultPath) {
-        options.defaultPath = await globalObject.electronFSAPI.documentDir();
-    }
-
     const dialogOptions = {
-        defaultPath: options.defaultPath,
+        defaultPath: options.defaultPath || await globalObject.electronFSAPI.documentDir(),
         title: options.title
     };
 
@@ -176,7 +168,7 @@ async function openElectronFileSaveDialogueAsync(options) {
         }
         return null;
     } catch (err) {
-        throw mapNodeErrorMessage(err, options.defaultPath, 'Failed to open save dialog');
+        throw mapNodeErrorMessage(err, dialogOptions.defaultPath, 'Failed to open save dialog');
     }
 }
 
