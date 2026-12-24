@@ -531,12 +531,21 @@ function unlink(path, callback) {
  *
  * @param {string} path
  * @param {string|Array<string>} gitIgnorePaths The contents of the gitIgnore file as text. The watcher will ignore all files matching git ignore.
+ * @param {Object} [options]
+ * @param {boolean} [options.usePolling] if true, the files are checked for changes at an interval instead of
+ *   using the change notifications of the OS. Costly for large folders, use only if the normal watch does not work.
+ * @param {number} [options.pollingInterval] in milliseconds, used only with `usePolling`.
  * @returns {Promise<EventEmitter>} That will be resolved with a watcher once the watcher is ready.
  */
-async function watchAsync(path, gitIgnorePaths="") {
+async function watchAsync(path, gitIgnorePaths="", options={}) {
     return new Promise((resolve, reject)=>{
         const platformPath = Utils.getTauriPlatformPath(path);
-        _execCommand(WS_COMMAND.WATCH, {path: platformPath, gitIgnorePaths})
+        const watchData = {path: platformPath, gitIgnorePaths};
+        if(options && options.usePolling) {
+            watchData.usePolling = true;
+            watchData.pollingInterval = options.pollingInterval;
+        }
+        _execCommand(WS_COMMAND.WATCH, watchData)
             .then(({metadata})=>{
                 const eventEmitter = getNodeEventListener(metadata.data.eventEmitterID);
                 eventEmitter.watchPath = path;

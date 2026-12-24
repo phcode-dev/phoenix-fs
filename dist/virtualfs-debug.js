@@ -18798,14 +18798,23 @@ function $17476582ace0b2bc$var$unlink(path, callback) {
  *
  * @param {string} path
  * @param {string|Array<string>} gitIgnorePaths The contents of the gitIgnore file as text. The watcher will ignore all files matching git ignore.
+ * @param {Object} [options]
+ * @param {boolean} [options.usePolling] if true, the files are checked for changes at an interval instead of
+ *   using the change notifications of the OS. Costly for large folders, use only if the normal watch does not work.
+ * @param {number} [options.pollingInterval] in milliseconds, used only with `usePolling`.
  * @returns {Promise<EventEmitter>} That will be resolved with a watcher once the watcher is ready.
- */ async function $17476582ace0b2bc$var$watchAsync(path, gitIgnorePaths = "") {
+ */ async function $17476582ace0b2bc$var$watchAsync(path, gitIgnorePaths = "", options = {}) {
     return new Promise((resolve, reject)=>{
         const platformPath = $17476582ace0b2bc$require$Utils.getTauriPlatformPath(path);
-        $17476582ace0b2bc$var$_execCommand($17476582ace0b2bc$var$WS_COMMAND.WATCH, {
+        const watchData = {
             path: platformPath,
             gitIgnorePaths: gitIgnorePaths
-        }).then(({ metadata: metadata })=>{
+        };
+        if (options && options.usePolling) {
+            watchData.usePolling = true;
+            watchData.pollingInterval = options.pollingInterval;
+        }
+        $17476582ace0b2bc$var$_execCommand($17476582ace0b2bc$var$WS_COMMAND.WATCH, watchData).then(({ metadata: metadata })=>{
             const eventEmitter = $17476582ace0b2bc$var$getNodeEventListener(metadata.data.eventEmitterID);
             eventEmitter.watchPath = path;
             resolve(eventEmitter);
@@ -21119,10 +21128,11 @@ const $e3f139c5065f0041$var$fileSystemLib = {
         // The api name has `Tauri` for backward compatibility. This opens the electron save dialogue.
         return $e3f139c5065f0041$var$fileSystemLib.openTauriFileSaveDialogueAsync(options);
     },
-    watchAsync: function(path, gitIgnorePaths = "") {
+    watchAsync: function(path, gitIgnorePaths = "", options = {}) {
         if ($e3f139c5065f0041$require$ElectronFS.isTauriPath(path)) throw new $e3f139c5065f0041$require$Errors.EPERM('Cannot watch root directory!', path);
         else if ($e3f139c5065f0041$var$_isWindowsVirtualDirRoot(path)) throw new $e3f139c5065f0041$require$Errors.EPERM('Cannot watch windows virtual directory!', path);
-        else if ($e3f139c5065f0041$require$ElectronFS.isTauriSubPath(path)) return $e3f139c5065f0041$require$NodeTauriFS.watchAsync(path, gitIgnorePaths);
+        else if ($e3f139c5065f0041$require$ElectronFS.isTauriSubPath(path)) return $e3f139c5065f0041$require$NodeTauriFS.watchAsync(path, gitIgnorePaths, options);
+        // the polling options are only for native paths. The other paths do not need it.
         return $e3f139c5065f0041$require$FsWatch.watchAsync(path, gitIgnorePaths);
     },
     unwatchAsync: function(eventEmitter) {

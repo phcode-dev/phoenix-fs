@@ -345,6 +345,33 @@ function _setupTests(testType) {
         expect(addedPaths[0]).to.eql(pathRenamed);
     });
 
+    it(`Should phoenix ${testType} watch with usePolling option`, async function () {
+        // polling is only done for native paths, the option is ignored for the other paths.
+        const watchPath = `${testPath}/watch`;
+        await _creatDirAndValidate(watchPath);
+        await _waitForSomeTime(500); // wait for some watcher events to trickle out maybe due to os delays
+
+        let addedPaths = [], removedPaths = [], changedPaths = [];
+        watcher = await fs.watchAsync(watchPath, "", {usePolling: true, pollingInterval: 300});
+        watcher.on(fs.WATCH_EVENTS.ADD_FILE, ({path})=>{ addedPaths.push(path); });
+        watcher.on(fs.WATCH_EVENTS.UNLINK_FILE, ({path})=>{ removedPaths.push(path); });
+        watcher.on(fs.WATCH_EVENTS.CHANGE, ({path})=>{ changedPaths.push(path); });
+
+        const pathCreated = `${watchPath}/polled.txt`;
+        await _writeTestFile(pathCreated, "hello");
+        await waitForTrue(()=>{return addedPaths.includes(pathCreated);}, 10000);
+        expect(addedPaths).to.include(pathCreated);
+
+        await _waitForSomeTime(1100); // so that the modified time differs for sure
+        await _writeTestFile(pathCreated, "hello world, a longer content");
+        await waitForTrue(()=>{return changedPaths.includes(pathCreated);}, 10000);
+        expect(changedPaths).to.include(pathCreated);
+
+        await _clean(pathCreated);
+        await waitForTrue(()=>{return removedPaths.includes(pathCreated);}, 10000);
+        expect(removedPaths).to.include(pathCreated);
+    }).timeout(40000);
+
     it(`Should phoenix ${testType} watch support multiple watchers concurrently on same dir`, async function () {
         const watchPath = `${testPath}/watch`;
         await _creatDirAndValidate(watchPath);

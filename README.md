@@ -114,7 +114,7 @@ By adopting Phoenix VFS, you're not just leveraging a file system; you're integr
   * [`fs.setNodeWSEndpoint(websocketEndpoint)`](#fssetnodewsendpointwebsocketendpoint)
   * [`fs.forceUseNodeWSEndpoint(use)`](#fsforceusenodewsendpointuse)
   * [`fs.preferNodeWSEndpoint(use)`](#fsprefernodewsendpointuse)
-  * [`fs.watchAsync(pathToWatch, gitIgnorePaths)`](#fswatchasyncpathtowatch-gitignorepaths)
+  * [`fs.watchAsync(pathToWatch, gitIgnorePaths, options)`](#fswatchasyncpathtowatch-gitignorepaths-options)
     * [Parameters](#parameters-8)
     * [Returns](#returns-4)
     * [Example](#example-3)
@@ -1034,7 +1034,7 @@ To always force the library to use the Node WebSocket endpoint for all FS APIs, 
   - Throws an error if the Node WebSocket endpoint has not been set.
   - Call `fs.setNodeWSEndpoint(websocketEndpoint)` before calling this this API.
 
-## `fs.watchAsync(pathToWatch, gitIgnorePaths)`
+## `fs.watchAsync(pathToWatch, gitIgnorePaths, options)`
 
 Watch a specific path asynchronously for filesystem changes.
 
@@ -1068,6 +1068,16 @@ The watcher will ignore all files matching patterns in the provided gitignore.
 - **pathToWatch** (string): The path to watch for filesystem changes.
 
 - **gitIgnorePaths** (string or Array<string>, optional, default=""): The patterns to ignore, either provided as a string (representing the content of a `.gitignore` file) or an array of individual patterns. The watcher will adhere to the standard `.gitignore` specification as detailed at [git-scm](https://git-scm.com/docs/gitignore). It's important to note that if a parent directory is excluded from watching, its child directories will also be excluded, regardless of any `un-ignore` patterns in git ignore file (e.g., `!node_modules/dont_ignore_dir`).
+
+- **options** (Object, optional): Only for `/tauri/` paths, ignored for other paths.
+  - **usePolling** (boolean, default=false): If `true`, the files are checked for changes at an interval, instead of
+    using the change notifications of the OS. Polling reads the details of every file in the watched folder at
+    each interval, so it is costly for large folders. Use it only for a path where the normal watch fails or gives
+    no events (Eg. some network file systems). It is never used unless this option is given.
+  - **pollingInterval** (number, default=2000): The interval in milliseconds, used only with `usePolling`.
+
+> In macOS and Windows, a `/tauri/` path is watched with a single recursive watch for the whole folder. If that
+> fails to start, each directory is watched separately. If that fails too, the promise is rejected.
 
 ### Returns
 

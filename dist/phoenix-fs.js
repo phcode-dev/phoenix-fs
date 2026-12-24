@@ -620,12 +620,24 @@ function _unlink(ws, metadata) {
 
 // eventEmitterID to watcher
 const watchersMap = {};
+// The chokidar backends to watch with, in the order they are tried. See `_watch`.
+// The polling backend of chokidar reads the stats of every file at an interval, which is too costly for large
+// folders. So it is never used on its own, only if the caller asks for it with the `usePolling` watch option.
+const WATCH_BACKEND_DEFAULT = 'auto',
+    WATCH_BACKEND_NATIVE = 'native',
+    WATCH_BACKEND_POLLING = 'polling';
+const WATCH_BACKENDS = [WATCH_BACKEND_DEFAULT, WATCH_BACKEND_NATIVE];
+const WATCH_BACKENDS_POLLING = [WATCH_BACKEND_POLLING];
+const WATCH_POLLING_INTERVAL_MS = 2000;
+
 function _watch(ws, metadata) {
     const fullPathToWatch = metadata.data.path,
         // contents of a gitIgnore file as text. The given path is used as the base path for gitIgnore
         gitIgnorePaths = metadata.data.gitIgnorePaths,
         persistent = metadata.data.persistent || true,
         ignoreInitial = metadata.data.ignoreInitial || true,
+        watchBackends = metadata.data.usePolling ? WATCH_BACKENDS_POLLING : WATCH_BACKENDS,
+        pollingInterval = metadata.data.pollingInterval > 0 ? metadata.data.pollingInterval : WATCH_POLLING_INTERVAL_MS,
         socketGroupID = ws.socketGroupID;
     try{
         const gitignore = ignore().add(gitIgnorePaths);
@@ -665,18 +677,24 @@ function _watch(ws, metadata) {
         const watchEvents = ['add', 'change', 'unlink', 'addDir', 'unlinkDir'];
         // chokidar uses a single recursive watch for the whole tree in macOS and Windows if no `depth` limit is set,
         // so we do not set one. A recursive watch needs only one handle and, in Windows, it does not block the
-        // rename of the folders inside the watched folder. Some file systems cannot do a recursive watch
-        // (Eg. some windows network shares fail with an `UNKNOWN` error). For those we watch again with
-        // `backend: 'native'`, which watches each directory separately.
-        function _startWatcher(watchEachDirectory) {
+        // rename of the folders inside the watched folder. Some file systems cannot be watched that way
+        // (Eg. some windows network shares fail with an `UNKNOWN` error). If a watch fails to start, we try the
+        // next backend in WATCH_BACKENDS: `native` watches each directory separately. If that fails too, the
+        // watch fails with the error. The caller can then watch with the `usePolling` option.
+        function _startWatcher(backendIndex) {
+            const backend = watchBackends[backendIndex];
             const watchOptions = {
                 persistent,
                 ignoreInitial,
                 ignorePermissionErrors: true,
                 ignored: path => isIgnored(path)
             };
-            if(watchEachDirectory) {
-                watchOptions.backend = 'native';
+            if(backend !== WATCH_BACKEND_DEFAULT) {
+                watchOptions.backend = backend;
+            }
+            if(backend === WATCH_BACKEND_POLLING) {
+                watchOptions.pollingInterval = pollingInterval;
+                watchOptions.pollingBinaryInterval = pollingInterval;
             }
             const watcher = chokidar.watch(fullPathToWatch, watchOptions);
             let retried = false;
@@ -697,12 +715,14 @@ function _watch(ws, metadata) {
                 if(retried) {
                     return;
                 }
-                if(!watchEachDirectory) {
+                const nextBackend = watchBackends[backendIndex + 1];
+                if(nextBackend) {
                     retried = true;
-                    console.error(`PhoenixFS: recursive watch failed for ${fullPathToWatch}, watching each directory`, err);
+                    console.error("PhoenixFS: watch failed to start, trying the next watch backend:",
+                        backend, nextBackend, fullPathToWatch, err);
                     watcher.close().catch(console.error).then(() => {
                         if(watchersMap[eventEmitterID] === watcher) {
-                            _startWatcher(true);
+                            _startWatcher(backendIndex + 1);
                         }
                     });
                     return;
@@ -721,7 +741,7 @@ function _watch(ws, metadata) {
                 });
             }
         }
-        _startWatcher(false);
+        _startWatcher(0);
     } catch (err) {
         _reportError(ws, metadata, err, `Failed to watch path ${fullPathToWatch}`);
     }

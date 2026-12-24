@@ -438,14 +438,15 @@ const fileSystemLib = {
         // The api name has `Tauri` for backward compatibility. This opens the electron save dialogue.
         return fileSystemLib.openTauriFileSaveDialogueAsync(options);
     },
-    watchAsync: function (path, gitIgnorePaths="") {
+    watchAsync: function (path, gitIgnorePaths="", options={}) {
         if(ElectronFS.isTauriPath(path)) {
             throw new Errors.EPERM('Cannot watch root directory!', path);
         } else if(_isWindowsVirtualDirRoot(path)) {
             throw new Errors.EPERM('Cannot watch windows virtual directory!', path);
         } else if(ElectronFS.isTauriSubPath(path)) {
-            return NodeTauriFS.watchAsync(path, gitIgnorePaths);
+            return NodeTauriFS.watchAsync(path, gitIgnorePaths, options);
         }
+        // the polling options are only for native paths. The other paths do not need it.
         return FsWatch.watchAsync(path, gitIgnorePaths);
     },
     unwatchAsync: function (eventEmitter) {
