@@ -209,9 +209,21 @@ const NATIVE_ENCODINGS = [
     'UTF-8',
 ];
 
+/**
+ * Whether a value is an ArrayBuffer, of this window or of another one. `instanceof` is false for a buffer
+ * that another window made (an app in an iframe that uses its parent's native API gets such buffers), and
+ * a buffer that is not recognised would be written as the text "[object ArrayBuffer]".
+ *
+ * @param {*} value
+ * @return {boolean}
+ */
+function isArrayBuffer(value) {
+    return value instanceof ArrayBuffer || Object.prototype.toString.call(value) === "[object ArrayBuffer]";
+}
+
 // ArrayBuffer to string
 function getDecodedString(arrayBuffer, encoding) {
-    if(!(arrayBuffer instanceof ArrayBuffer)){
+    if(!isArrayBuffer(arrayBuffer)){
         throw new Errors.EINVAL(`ArrayBuffer expected to decode ${encoding}`);
     }
     if(encoding === Constants.BYTE_ARRAY_ENCODING) {
@@ -319,7 +331,7 @@ function mergeMetadataAndArrayBuffer(metadata, bufferData = new ArrayBuffer(0)) 
     if (typeof metadata !== 'object') {
         throw new Error("metadata should be an object, but was " + typeof metadata);
     }
-    if (!(bufferData instanceof ArrayBuffer)) {
+    if (!isArrayBuffer(bufferData)) {
         throw new Error("Expected bufferData to be an instance of ArrayBuffer, but was " + typeof bufferData);
     }
 
@@ -348,7 +360,7 @@ function mergeMetadataAndArrayBuffer(metadata, bufferData = new ArrayBuffer(0)) 
 }
 
 function splitMetadataAndBuffer(concatenatedBuffer) {
-    if(!(concatenatedBuffer instanceof ArrayBuffer)){
+    if(!isArrayBuffer(concatenatedBuffer)){
         throw new Error("Expected ArrayBuffer message from websocket");
     }
     const sizePrefixLength = 4;
@@ -603,6 +615,7 @@ const Utils = {
     getTauriVirtualPath,
     validateFileOptions,
     toArrayBuffer,
+    isArrayBuffer,
     getDecodedString,
     getDecodedStringFromBuffer,
     getEncodedArrayBuffer,

@@ -397,7 +397,7 @@ function rename(oldPath, newPath, callback) {
 function _processContents(contents, encoding, callback, path) {
     try {
         let arrayBuffer = contents;
-        if (contents.buffer instanceof ArrayBuffer) {
+        if (Utils.isArrayBuffer(contents.buffer)) {
             arrayBuffer = contents.buffer;
         }
         if (encoding === Constants.BYTE_ARRAY_ENCODING) {
@@ -444,7 +444,7 @@ function readFile(path, options, callback) {
             .then(contents => {
                 // Electron returns a Buffer, convert to ArrayBuffer
                 let arrayBuffer;
-                if (contents instanceof ArrayBuffer) {
+                if (Utils.isArrayBuffer(contents)) {
                     arrayBuffer = contents;
                 } else if (contents && contents.buffer) {
                     arrayBuffer = contents.buffer.slice(
@@ -480,7 +480,7 @@ function writeFile(path, data, options, callback) {
         callback = arguments[arguments.length - 1];
         options = Utils.validateFileOptions(options, Constants.BINARY_ENCODING, 'w');
         let arrayBuffer;
-        if (data instanceof ArrayBuffer) {
+        if (Utils.isArrayBuffer(data)) {
             arrayBuffer = data;
         } else if (Buffer.isBuffer(data)) {
             arrayBuffer = Utils.toArrayBuffer(data);

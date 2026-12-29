@@ -96,7 +96,7 @@ function writeFile (path, data, options, callback) {
         }
 
         let bufferData;
-        if(data instanceof ArrayBuffer){
+        if(Utils.isArrayBuffer(data)){
             bufferData = Buffer.from(data);
         } else if(Buffer.isBuffer(data)) {
             bufferData = data;

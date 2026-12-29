@@ -232,7 +232,7 @@ function writeFile (path, data, options, callback) {
         callback = arguments[arguments.length - 1];
         options = Utils.validateFileOptions(options, Constants.BINARY_ENCODING, 'w');
         let arrayBuffer;
-        if(data instanceof ArrayBuffer){
+        if(Utils.isArrayBuffer(data)){
             arrayBuffer = data;
         } else if(Buffer.isBuffer(data)) {
             arrayBuffer = Utils.toArrayBuffer(data);
